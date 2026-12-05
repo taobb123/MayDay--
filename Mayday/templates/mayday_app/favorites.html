@@ -1,7 +1,8 @@
 {% extends 'mayday_app/base.html' %}
+{% load mayday_tags %}
 
-{% block title %}我喜欢的 - Mayday{% endblock %}
-{% block page_heading %}我喜欢的{% endblock %}
+{% block title %}收藏 - Mayday{% endblock %}
+{% block page_heading %}收藏{% endblock %}
 
 {% block content %}
 <div class="favorites-panel">
@@ -9,13 +10,12 @@
 
     {% if favorites %}
     <div class="table-responsive">
-        <table class="table table-hover align-middle">
+        <table class="table table-hover align-middle song-list-table">
             <thead>
                 <tr>
                     <th>#</th>
                     <th>歌曲</th>
-                    <th>艺术家</th>
-                    <th>专辑</th>
+                    <th>时长</th>
                     <th>操作</th>
                 </tr>
             </thead>
@@ -31,26 +31,32 @@
                                 data-song-title="{{ fav.song.title|escapejs }}"
                                 data-song-artist="{{ fav.song.artist|escapejs }}"
                                 data-song-id="{{ fav.song.id }}"
-                                title="播放 / 暂停"
+                                {% if fav.song.album %}data-album-name="{{ fav.song.album.name }}"{% endif %}
+                                title="{% if fav.song.album %}{{ fav.song.album.name }}{% else %}播放 / 暂停{% endif %}"
                                 aria-label="播放 {{ fav.song.title|escape }}">
                             <i class="bi bi-play-fill song-play-icon" aria-hidden="true"></i>
-                            <span class="song-play-label">{{ fav.song.title }}</span>
+                            <span class="song-main-copy">
+                                <span class="song-play-label">{{ fav.song.title }}</span>
+                                <span class="song-row-artist">{{ fav.song.artist }}</span>
+                            </span>
                         </button>
                         {% else %}
-                        <span class="text-muted">{{ fav.song.title }}</span>
+                        <span class="song-main-copy">
+                            <span class="song-play-label text-muted">{{ fav.song.title }}</span>
+                            <span class="song-row-artist">{{ fav.song.artist }}</span>
+                        </span>
                         {% endif %}
                     </td>
-                    <td>{{ fav.song.artist }}</td>
-                    <td>{{ fav.song.album.name|default:"-" }}</td>
+                    <td>{{ fav.song.duration|mmss }}</td>
                     <td class="text-nowrap col-actions-cell">
-                        <div class="btn-group" role="group">
-                            <button type="button" class="btn btn-sm btn-outline-secondary btn-icon"
-                                    onclick="showPlaylistModal({{ fav.song.id }})" title="加入歌单" aria-label="加入歌单">
-                                <i class="bi bi-list-ul"></i>
-                            </button>
-                            <button type="button" class="btn btn-sm btn-outline-danger btn-icon"
+                        <div class="song-row-actions">
+                            <button type="button" class="song-row-icon btn-favorite is-favorited"
                                     onclick="toggleFavorite({{ fav.song.id }}, this)" title="取消收藏" aria-label="取消收藏">
                                 <i class="bi bi-heart-fill"></i>
+                            </button>
+                            <button type="button" class="song-row-icon"
+                                    onclick="showPlaylistModal({{ fav.song.id }})" title="更多" aria-label="更多">
+                                <i class="bi bi-three-dots"></i>
                             </button>
                         </div>
                     </td>

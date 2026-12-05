@@ -1,0 +1,28 @@
+---
+description: 全站只保留侧边栏、内容区、底部播放器三种布局
+alwaysApply: true
+---
+
+# 结构标准
+
+全站只有三种区域，都定义在 `templates/mayday_app/base.html`。新页面继承 `base.html`，只填 `{% block content %}`。
+
+- **侧边栏**：`#appSidebar`。去处：发现、历史、专辑、收藏、歌单。歌单下列出当前用户的歌单。发现是默认首页。全局搜索是内容区顶部的唯一输入，不是导航项。
+- **内容区**：`#pageContent`。专辑、歌曲、歌单、登录等内容都在这里切换。内容区顶上的标题只表示当前位置，不是另一套导航。
+- **底部播放器**：`#musicPlayer`。播放和歌词（`.lyrics-mini`）都属于这一层。播放器不提供歌曲列表。
+
+当前位置和侧栏高亮用同一个名字。进入专辑或某一份歌单时，标题上方写出上一级。不要在某个页面再做一套顶栏导航、底栏或第二个播放器。页内跳转优先改内容区（现有软导航 `navigateToUrl`），播放器保持不动。
+
+登录、注册同样走这个壳，不要单独做全屏布局。
+
+```html
+<!-- ❌ 页面自己再写导航和播放条 -->
+<nav class="page-nav">...</nav>
+<audio controls></audio>
+
+<!-- ✅ 只写内容区 -->
+{% extends 'mayday_app/base.html' %}
+{% block content %}
+<section>...</section>
+{% endblock %}
+```

@@ -10,6 +10,7 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from django.shortcuts import render, get_object_or_404, redirect
+from django.urls import reverse
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.csrf import csrf_exempt
 from django.db.models import Q, Count
@@ -217,20 +218,42 @@ class ScanView(APIView):
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+def _sample_songs(limit=30):
+    """从曲库无放回随机抽取，不足 limit 时返回全部。"""
+    all_ids = list(Song.objects.values_list('pk', flat=True))
+    n = min(limit, len(all_ids))
+    if n == 0:
+        return []
+    selected_ids = random.sample(all_ids, n)
+    song_map = {
+        song.pk: song
+        for song in Song.objects.filter(pk__in=selected_ids).select_related('album')
+    }
+    return [song_map[pk] for pk in selected_ids if pk in song_map]
+
+
+def _label_album_artists(albums):
+    for album in albums:
+        artist_names = []
+        seen_artists = set()
+        for song in album.songs.all():
+            artist_name = (song.artist or '').strip()
+            if not artist_name or artist_name in seen_artists:
+                continue
+            seen_artists.add(artist_name)
+            artist_names.append(artist_name)
+            if len(artist_names) == 2:
+                break
+        if not artist_names:
+            album.artist_label = '未知歌手'
+        elif len(artist_names) == 1:
+            album.artist_label = artist_names[0]
+        else:
+            album.artist_label = f'{artist_names[0]} 等'
+
+
 def index(request):
-    """主页视图"""
-    # 应用分页：使用 AlbumPagination 的配置
-    albums_queryset = Album.objects.all().order_by('-release_date').prefetch_related('songs')  # 按发布日期倒序，预加载歌曲
-    albums_paginator = Paginator(albums_queryset, AlbumPagination.page_size)  # 使用 AlbumPagination 的 page_size
-    
-    album_page = request.GET.get('album_page', 1)
-    try:
-        albums = albums_paginator.page(album_page)
-    except PageNotAnInteger:
-        albums = albums_paginator.page(1)
-    except EmptyPage:
-        albums = albums_paginator.page(albums_paginator.num_pages)
-    
+    """发现页，默认首页。"""
     # 应用分页：使用 SongPagination 的配置
     songs_queryset = Song.objects.all().order_by('-id').select_related('album')  # 按ID倒序，显示最新歌曲，预加载专辑
     songs_paginator = Paginator(songs_queryset, SongPagination.page_size)  # 使用 SongPagination 的 page_size
@@ -245,30 +268,36 @@ def index(request):
     
     # 计算歌曲列表的起始索引（用于显示序号）
     songs_start_index = (songs.number - 1) * songs.paginator.per_page + 1
-    
-    # 仅当前用户歌单（游客为空）
+
     if request.user.is_authenticated:
-        playlists = (
-            Playlist.objects.filter(user=request.user)
-            .prefetch_related('songs')
-            .order_by('-created_at')
-        )
         favorited_ids = set(
             Favorite.objects.filter(user=request.user).values_list('song_id', flat=True)
         )
     else:
-        playlists = Playlist.objects.none()
         favorited_ids = set()
     
     context = {
-        'albums': albums,  # 分页后的专辑对象
         'songs': songs,  # 分页后的歌曲对象
         'songs_start_index': songs_start_index,  # 歌曲列表起始索引
-        'playlists': playlists,  # 歌单列表
         'favorited_ids': favorited_ids,
     }
     
     return render(request, 'mayday_app/index.html', context)
+
+
+def albums_view(request):
+    """专辑列表页。"""
+    albums_queryset = Album.objects.all().order_by('-release_date').prefetch_related('songs')
+    albums_paginator = Paginator(albums_queryset, AlbumPagination.page_size)
+    album_page = request.GET.get('album_page', 1)
+    try:
+        albums = albums_paginator.page(album_page)
+    except PageNotAnInteger:
+        albums = albums_paginator.page(1)
+    except EmptyPage:
+        albums = albums_paginator.page(albums_paginator.num_pages)
+    _label_album_artists(albums)
+    return render(request, 'mayday_app/albums.html', {'albums': albums})
 
 
 def album_detail(request, album_id):
@@ -286,21 +315,7 @@ def album_detail(request, album_id):
 
 def random_playlist_view(request):
     """随机歌单：每次请求从曲库无放回随机抽取最多 30 首（不足则全量）。"""
-    all_ids = list(Song.objects.values_list('pk', flat=True))
-    n = min(30, len(all_ids))
-    if n == 0:
-        selected_ids = []
-    else:
-        selected_ids = random.sample(all_ids, n)
-
-    if selected_ids:
-        song_map = {
-            s.pk: s
-            for s in Song.objects.filter(pk__in=selected_ids).select_related('album')
-        }
-        songs = [song_map[i] for i in selected_ids if i in song_map]
-    else:
-        songs = []
+    songs = _sample_songs(30)
 
     context = {
         'songs': songs,
@@ -446,6 +461,40 @@ class SearchView(APIView):
             'results': results,
             'count': len(results)
         })
+
+
+class AlbumSearchView(APIView):
+    """按专辑名搜索，返回可进入的专辑列表。"""
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        query = request.query_params.get('q', '').strip()
+        if not query:
+            return Response({'results': []})
+
+        albums = Album.objects.filter(name__icontains=query).prefetch_related('songs')[:30]
+        results = []
+        for album in albums:
+            artists = []
+            for song in album.songs.all():
+                if song.artist and song.artist not in artists:
+                    artists.append(song.artist)
+                if len(artists) >= 2:
+                    break
+            if not artists:
+                artist_label = '未知歌手'
+            elif len(artists) == 1:
+                artist_label = artists[0]
+            else:
+                artist_label = f'{artists[0]} 等'
+            results.append({
+                'id': album.id,
+                'name': album.name,
+                'artist_label': artist_label,
+                'release_date': album.release_date.isoformat() if album.release_date else '',
+                'url': reverse('album_detail', args=[album.id]),
+            })
+        return Response({'results': results, 'count': len(results)})
 
 
 class ArtistSearchView(APIView):
@@ -844,7 +893,7 @@ def playlist_list_view(request):
     """歌单列表页面（仅当前用户）"""
     playlists = (
         Playlist.objects.filter(user=request.user)
-        .prefetch_related('songs')
+        .prefetch_related('songs__song')
         .order_by('-created_at')
     )
     return render(request, 'mayday_app/playlist_list.html', {
@@ -1208,6 +1257,11 @@ def membership_success_view(request):
         'membership': membership_status_dict(request.user),
         'order': order,
     })
+
+
+def history_view(request):
+    """最近播放的完整列表，由浏览器本地记录填充。"""
+    return render(request, 'mayday_app/history.html')
 
 
 @login_required

@@ -1,0 +1,31 @@
+---
+description: 全站视觉标准：深灰背景、草绿色强调、8px 间距、少边框
+alwaysApply: true
+---
+
+# 视觉标准
+
+新界面和改动过的界面只使用 `templates/mayday_app/base.html` 的 `:root` 变量，不要在页面里另写一套颜色或字体。
+
+| 元素 | 标准 |
+|---|---|
+| 背景 | 深灰。页面 `--bg-primary`，内容容器 `--bg-surface`（比页面稍亮），侧栏 `--bg-sidebar`，播放器 `--bg-player` |
+| 强调色 | 草绿。`--primary: #7CB342`，悬停 `#8BC34A`，按下 `#689F38`。只用于链接、当前导航、正在播放 |
+| 文字 | 普通文字 `--text-primary` 浅灰白。次要信息 `--text-secondary` 中灰。`--text-muted` 只给禁用和占位 |
+| 灰色 | 普通操作。按钮用透明底和 `--text-secondary`，悬停只把字色提亮 |
+| 红粉色 | `--accent` 只表示已收藏。未收藏和删除、关闭都用灰色 |
+| 白色 | 播放器的播放/暂停按钮是唯一白底主控制 |
+| 圆角 | 控件 8px，浮层和面板 12px。圆形只留给播放钮和进度条 |
+| 边框 | 靠背景深浅区分层次。按钮无边框、无底色块，悬停只改字色。唯一例外是播放器白底播放/暂停 |
+| 图标 | Bootstrap Icons 线性图标（`bi-*`）。实心图标只表示已选中或已收藏 |
+| 字体 | `"Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif`。只留三级：页面标题 16px，歌曲名称 13px，辅助信息 13px 中灰 |
+| 间距 | 以 8px 为基准：8、16、24、32。不要新写 6px、10px、13px 这类间距 |
+
+```css
+/* ❌ 页面内写死蓝色和细边框 */
+.pager { color: #7C9CFF; border: 1px solid #4a4a4a; gap: 6px; border-radius: 6px; }
+
+/* ✅ 普通操作灰色，已收藏才用红粉，播放主控保持白底 */
+.tool-btn { color: var(--text-secondary); background: var(--bg-muted); }
+.btn-favorite.is-favorited { color: var(--accent); }
+```

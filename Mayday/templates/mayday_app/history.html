@@ -1,0 +1,93 @@
+{% extends 'mayday_app/base.html' %}
+
+{% block title %}历史 - Mayday{% endblock %}
+{% block page_heading %}历史{% endblock %}
+
+{% block extra_css %}
+<style>
+    #historyList .table-song-layout {
+        table-layout: fixed;
+        width: 100%;
+    }
+    #historyList .table-song-layout col.col-num { width: 48px; }
+    #historyList .table-song-layout col.col-title { width: auto; }
+    #historyList .table-song-layout col.col-actions { width: 88px; }
+    #historyList .table-song-layout td {
+        vertical-align: middle;
+    }
+    #historyList .table-song-layout .col-actions-cell {
+        white-space: nowrap;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div id="historyList"></div>
+</div>
+<script>
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text || '';
+    return div.innerHTML;
+}
+
+async function renderPlayHistory() {
+    const list = document.getElementById('historyList');
+    if (!list) return;
+    if (typeof window.ensureFavoriteIdsLoaded === 'function') {
+        await window.ensureFavoriteIdsLoaded();
+    }
+    let items = [];
+    try { items = JSON.parse(localStorage.getItem('maydayPlayHistory') || '[]'); } catch (e) { items = []; }
+    if (!Array.isArray(items) || !items.length) {
+        list.innerHTML = '<p class="text-muted">还没有播放记录</p>';
+        return;
+    }
+    const favorited = window.favoritedSongIds instanceof Set ? window.favoritedSongIds : new Set();
+    let html = '<div class="table-responsive"><table class="table table-hover table-song-layout"><colgroup><col class="col-num"><col class="col-title"><col class="col-actions"></colgroup><tbody>';
+    items.forEach((song, index) => {
+        const title = escapeHtml(song.title || '');
+        const artist = escapeHtml(song.artist || '');
+        const album = escapeHtml(song.album || '');
+        const liked = favorited.has(Number(song.id));
+        html += `
+            <tr>
+                <td>${index + 1}</td>
+                <td>
+                    <button type="button" class="song-title-play play-song-btn"
+                            data-play-url="${escapeHtml(song.url || ('/play/' + song.id + '/'))}"
+                            data-song-title="${title}"
+                            data-song-artist="${artist}"
+                            data-song-id="${song.id}"
+                            data-album-name="${album}"
+                            title="${album || '播放'}"
+                            aria-label="播放 ${title}">
+                        <i class="bi bi-play-fill song-play-icon" aria-hidden="true"></i>
+                        <span class="song-main-copy">
+                            <span class="song-play-label">${title}</span>
+                            <span class="song-row-artist">${artist}</span>
+                        </span>
+                    </button>
+                </td>
+                <td class="col-actions-cell">
+                    <div class="song-row-actions">
+                        <button type="button" class="song-row-icon btn-favorite${liked ? ' is-favorited' : ''}" onclick="toggleFavorite(${song.id}, this)" title="收藏" aria-label="收藏">
+                            <i class="bi ${liked ? 'bi-heart-fill' : 'bi-heart'}"></i>
+                        </button>
+                    </div>
+                </td>
+            </tr>`;
+    });
+    html += '</tbody></table></div>';
+    list.innerHTML = html;
+    if (typeof window.syncSongTitlePlayStates === 'function') window.syncSongTitlePlayStates();
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', renderPlayHistory);
+} else {
+    renderPlayHistory();
+}
+</script>
+{% endblock %}

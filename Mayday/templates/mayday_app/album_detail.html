@@ -1,16 +1,19 @@
 {% extends 'mayday_app/base.html' %}
+{% load mayday_tags %}
+
+{% block location_attrs %}data-lock="detail"{% endblock %}
+{% block location_parent %}<a class="app-location-parent" href="{% url 'albums' %}">专辑</a>{% endblock %}
+{% block page_heading %}{{ album.name }}{% endblock %}
 
 {% block content %}
 <div class="container-fluid">
     <div class="row mb-4">
         <div class="col-md-4">
             {% if album.cover_image %}
-            <img src="{{ album.cover_image.url }}" alt="{{ album.name }}" 
-                 class="img-fluid rounded shadow">
+            <img src="{{ album.cover_image.url }}" alt="{{ album.name }}" class="album-hero-cover">
             {% else %}
-            <div class="bg-gradient rounded shadow d-flex align-items-center justify-content-center" 
-                 style="height: 400px; background: #F6F7F9; color: #7E7E7E; border: 1px solid #E2E4E8;">
-                <i class="bi bi-vinyl" style="font-size: 6rem;"></i>
+            <div class="album-hero-cover album-hero-fallback" aria-hidden="true">
+                <i class="bi bi-vinyl"></i>
             </div>
             {% endif %}
         </div>
@@ -31,7 +34,7 @@
     <div class="mt-4">
         <h3><i class="bi bi-music-note-list"></i> 歌曲列表 ({{ songs.count }}首)</h3>
         <div class="table-responsive mt-3">
-            <table class="table table-hover">
+            <table class="table table-hover song-list-table">
                 <thead>
                     <tr>
                         <th>#</th>
@@ -52,32 +55,31 @@
                                     data-song-title="{{ song.title|escapejs }}"
                                     data-song-artist="{{ song.artist|escapejs }}"
                                     data-song-id="{{ song.id }}"
-                                    title="播放 / 暂停"
+                                    data-album-name="{{ album.name }}"
+                                    title="{{ album.name }}"
                                     aria-label="播放 {{ song.title|escape }}">
                                 <i class="bi bi-play-fill song-play-icon" aria-hidden="true"></i>
-                                <span class="song-play-label">{{ song.title }}</span>
+                                <span class="song-main-copy">
+                                    <span class="song-play-label">{{ song.title }}</span>
+                                    <span class="song-row-artist">{{ song.artist }}</span>
+                                </span>
                             </button>
                             {% else %}
-                            <span class="text-muted">{{ song.title }}（无文件）</span>
+                            <span class="song-main-copy">
+                                <span class="song-play-label text-muted">{{ song.title }}</span>
+                                <span class="song-row-artist">{{ song.artist }}</span>
+                            </span>
                             {% endif %}
                         </td>
-                        <td>
-                            {% if song.duration %}
-                            {{ song.duration|floatformat:0 }}秒
-                            {% else %}
-                            -
+                        <td>{{ song.duration|mmss }}</td>
+                        <td class="col-actions-cell">
+                            {% if song.file_path or song.original_path %}
+                            <button type="button" class="song-row-icon add-to-playlist-btn"
+                                    data-song-id="{{ song.id }}"
+                                    title="更多" aria-label="更多">
+                                <i class="bi bi-three-dots"></i>
+                            </button>
                             {% endif %}
-                        </td>
-                        <td>
-                            <div class="btn-group" role="group">
-                                {% if song.file_path or song.original_path %}
-                                <button type="button" class="btn btn-sm btn-outline-secondary btn-icon add-to-playlist-btn" 
-                                        data-song-id="{{ song.id }}" 
-                                        title="加入歌单" aria-label="加入歌单">
-                                    <i class="bi bi-list-ul"></i>
-                                </button>
-                                {% endif %}
-                            </div>
                         </td>
                     </tr>
                     {% empty %}

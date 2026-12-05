@@ -1,11 +1,11 @@
 {% extends 'mayday_app/base.html' %}
 
 {% block title %}我的歌单 - 五月天音乐收藏系统{% endblock %}
+{% block page_heading %}我的歌单{% endblock %}
 
 {% block content %}
 <div class="container-fluid" id="playlist-page">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2><i class="bi bi-music-note-list"></i> 我的歌单</h2>
+    <div class="d-flex justify-content-end align-items-center mb-4">
         <div class="d-flex align-items-center gap-2">
             <button type="button" class="btn btn-primary btn-icon" onclick="showCreatePlaylistModal()" title="创建歌单" aria-label="创建歌单">
                 <i class="bi bi-plus-circle"></i>
@@ -20,30 +20,21 @@
     <div class="row">
         {% for playlist in playlists %}
         <div class="col-md-6 col-xl-4 mb-4">
-            <div class="card playlist-card">
-                <div class="card-body">
+            <div class="playlist-card">
+                <div class="playlist-card-body">
                     <h5 class="card-title">
                         <a href="{% url 'playlist_detail' playlist.id %}" class="text-decoration-none text-reset">
                             {{ playlist.name }}
                         </a>
                     </h5>
                     <div class="playlist-card-meta">
-                        <span><i class="bi bi-music-note-beamed"></i> {{ playlist.songs.count }} 首歌曲</span>
-                        <span><i class="bi bi-calendar"></i> {{ playlist.created_at|date:"Y年m月d日" }}</span>
-                    </div>
-                    <div class="playlist-card-actions">
-                        <a href="{% url 'playlist_detail' playlist.id %}" class="btn btn-sm btn-outline-primary btn-icon" title="查看" aria-label="查看">
-                            <i class="bi bi-eye"></i>
-                        </a>
-                        <button type="button" class="btn btn-sm btn-success btn-icon" onclick="showAddSongModal({{ playlist.id }}, '{{ playlist.name|escapejs }}')" title="添加歌曲" aria-label="添加歌曲">
-                            <i class="bi bi-plus-circle"></i>
-                        </button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary btn-icon" onclick="editPlaylist({{ playlist.id }}, '{{ playlist.name|escapejs }}')" title="编辑" aria-label="编辑">
-                            <i class="bi bi-pencil"></i>
-                        </button>
-                        <button type="button" class="btn btn-sm btn-outline-danger btn-icon" onclick="deletePlaylist({{ playlist.id }}, '{{ playlist.name|escapejs }}')" title="删除" aria-label="删除">
-                            <i class="bi bi-trash"></i>
-                        </button>
+                        {% with first_song=playlist.songs.all.0 %}
+                        {% if first_song %}
+                        <span>{{ first_song.song.title }}</span>
+                        {% else %}
+                        <span>还没有歌曲</span>
+                        {% endif %}
+                        {% endwith %}
                     </div>
                 </div>
             </div>
@@ -323,17 +314,18 @@ function performSongSearch(query) {
         .then(data => {
             if (data.results && data.results.length > 0) {
                 let html = '<table class="table table-hover table-sm">';
-                html += '<thead><tr><th>歌曲</th><th>艺术家</th><th>专辑</th><th>操作</th></tr></thead>';
+                html += '<thead><tr><th>歌曲</th><th>操作</th></tr></thead>';
                 html += '<tbody>';
                 
                 data.results.forEach(song => {
                     html += '<tr>';
-                    html += `<td>${escapeHtml(song.title || '-')}</td>`;
-                    html += `<td>${escapeHtml(song.artist || '-')}</td>`;
-                    html += `<td>${escapeHtml(song.album?.name || '-')}</td>`;
+                    html += '<td><span class="song-main-copy">';
+                    html += `<span class="song-play-label">${escapeHtml(song.title || '-')}</span>`;
+                    html += `<span class="song-row-artist">${escapeHtml(song.artist || '')}</span>`;
+                    html += '</span></td>';
                     html += '<td>';
-                    html += `<button type="button" class="btn btn-sm btn-primary btn-icon" onclick="addSongToPlaylist(${song.id}, '${escapeHtml(song.title)}')" title="添加" aria-label="添加">`;
-                    html += '<i class="bi bi-plus-circle"></i>';
+                    html += `<button type="button" class="song-row-icon" onclick="addSongToPlaylist(${song.id}, '${escapeHtml(song.title)}')" title="添加" aria-label="添加">`;
+                    html += '<i class="bi bi-plus"></i>';
                     html += '</button>';
                     html += '</td>';
                     html += '</tr>';

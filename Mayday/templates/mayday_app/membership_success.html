@@ -1,6 +1,8 @@
 {% extends 'mayday_app/base.html' %}
 
 {% block title %}开通结果 - Mayday{% endblock %}
+{% block location_attrs %}data-lock="detail"{% endblock %}
+{% block location_parent %}<a class="app-location-parent" href="{% url 'membership' %}">会员</a>{% endblock %}
 {% block page_heading %}开通结果{% endblock %}
 
 {% block content %}

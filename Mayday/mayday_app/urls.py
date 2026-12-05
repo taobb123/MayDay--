@@ -30,6 +30,7 @@ urlpatterns = [
     path('api/', include(router.urls)),
     path('api/scan/', views.ScanView.as_view(), name='scan'),
     path('api/search/', views.SearchView.as_view(), name='search'),
+    path('api/search/albums/', views.AlbumSearchView.as_view(), name='album_search'),
     path('api/search/artists/', views.ArtistSearchView.as_view(), name='artist_search'),
     path('api/search/artist-songs/', views.ArtistSongsView.as_view(), name='artist_songs'),
     path('api/artists/by-initial/', views.ArtistsByInitialView.as_view(), name='artists_by_initial'),
@@ -50,6 +51,8 @@ urlpatterns = [
     path('membership/', views.membership_view, name='membership'),
     path('membership/success/', views.membership_success_view, name='membership_success'),
     path('favorites/', views.favorites_view, name='favorites'),
+    path('albums/', views.albums_view, name='albums'),
+    path('history/', views.history_view, name='history'),
     
     # 页面路由
     path('', views.index, name='index'),

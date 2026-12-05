@@ -1,0 +1,125 @@
+{% extends 'mayday_app/base.html' %}
+
+{% block title %}专辑 - Mayday{% endblock %}
+{% block page_heading %}专辑{% endblock %}
+
+{% block extra_css %}
+<style>
+    nav[aria-label="专辑分页"] {
+        display: flex;
+        justify-content: center;
+        width: 100%;
+    }
+    .list-pager {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .list-pager-btn,
+    .list-pager-input,
+    .list-pager-go {
+        height: 32px;
+        border-radius: var(--radius-control);
+        border: none;
+        background: transparent;
+        font-size: 13px;
+        line-height: 1;
+    }
+    .list-pager-btn {
+        width: 32px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        color: var(--text-secondary);
+        text-decoration: none;
+        flex-shrink: 0;
+    }
+    .list-pager-btn:hover { color: var(--text-primary); }
+    .list-pager-btn.is-disabled {
+        color: var(--text-disabled);
+        pointer-events: none;
+    }
+    .list-pager-status {
+        min-width: 4.75rem;
+        text-align: center;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+        color: var(--text-primary);
+        white-space: nowrap;
+    }
+    .list-pager-jump {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+    }
+    .list-pager-input {
+        width: 3.4rem;
+        padding: 0 8px;
+        text-align: center;
+        background: transparent;
+        color: var(--text-primary);
+        -moz-appearance: textfield;
+        appearance: textfield;
+    }
+    .list-pager-input::-webkit-outer-spin-button,
+    .list-pager-input::-webkit-inner-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+    }
+    .list-pager-input:focus { outline: none; }
+    .list-pager-go {
+        padding: 0 8px;
+        color: var(--text-secondary);
+        cursor: pointer;
+    }
+    .list-pager-go:hover { color: var(--text-primary); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid" id="albums">
+    {% if albums.object_list %}
+    <div class="album-grid">
+        {% for album in albums %}
+        <a href="{% url 'album_detail' album.id %}" class="album-card">
+            {% if album.cover_image %}
+            <img src="{{ album.cover_image.url }}" alt="{{ album.name }}" class="album-cover">
+            {% else %}
+            <div class="album-cover album-cover-fallback" aria-hidden="true">
+                <i class="bi bi-music-note-beamed"></i>
+            </div>
+            {% endif %}
+            <div class="album-info">
+                <h3 class="album-name" title="{{ album.name }}">{{ album.name }}</h3>
+                <p class="album-meta">{{ album.artist_label }}</p>
+                <p class="album-meta">{{ album.release_date|date:"Y-m-d" }}</p>
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-muted">暂无专辑，请先扫描音乐文件</p>
+    {% endif %}
+
+    {% if albums.has_other_pages %}
+    {% include "mayday_app/includes/list_pager.html" with page_obj=albums page_param="album_page" other_page=0 input_id="albumPageJump" hash_anchor="albums" aria_label="专辑分页" %}
+    {% endif %}
+</div>
+<script>
+function jumpToPagedList(event, pageParam, totalPages) {
+    event.preventDefault();
+    const form = event.target;
+    const input = form.querySelector('.list-pager-input');
+    let page = parseInt(input && input.value, 10);
+    if (Number.isNaN(page) || page < 1) page = 1;
+    if (page > totalPages) page = totalPages;
+    const url = `{% url 'albums' %}?${pageParam}=${page}`;
+    if (typeof window.navigateToUrl === 'function') window.navigateToUrl(url);
+    else window.location.href = url;
+    return false;
+}
+window.jumpToPagedList = jumpToPagedList;
+</script>
+{% endblock %}

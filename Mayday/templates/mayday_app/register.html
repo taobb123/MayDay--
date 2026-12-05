@@ -1,6 +1,7 @@
 {% extends 'mayday_app/base.html' %}
 
 {% block title %}注册 - 五月天音乐收藏系统{% endblock %}
+{% block page_heading %}注册{% endblock %}
 
 {% block content %}
 <div class="container">
@@ -58,10 +59,11 @@
 <style>
     #id_username, #id_password1, #id_password2 {
         width: 100%;
-        padding: 0.375rem 0.75rem;
-        font-size: 1rem;
-        border: 1px solid #ced4da;
-        border-radius: 0.25rem;
+        padding: 8px 16px;
+        font-size: 13px;
+        font-family: inherit;
+        border: 1px solid var(--bg-divider);
+        border-radius: 8px;
     }
 </style>
 {% endblock %}

@@ -1,20 +1,20 @@
 {% extends 'mayday_app/base.html' %}
+{% load mayday_tags %}
 
-{% block title %}随机歌单 - 五月天音乐沉浸式{% endblock %}
+{% block title %}随机播放 - 五月天音乐沉浸式{% endblock %}
+{% block page_heading %}随机播放{% endblock %}
 
 {% block extra_css %}
 <style>
-    /* 随机歌单表格：固定列宽 + 歌名/艺人/专辑省略号，时长与操作不换行 */
+    /* 随机播放表格：序号、歌名、时长、操作 */
     #random-playlist-page .table-song-layout {
         table-layout: fixed;
         width: 100%;
     }
-    #random-playlist-page .table-song-layout col.col-num { width: 3%; }
-    #random-playlist-page .table-song-layout col.col-title { width: 32%; }
-    #random-playlist-page .table-song-layout col.col-artist { width: 20%; }
-    #random-playlist-page .table-song-layout col.col-album { width: 18%; }
-    #random-playlist-page .table-song-layout col.col-duration { width: 9%; }
-    #random-playlist-page .table-song-layout col.col-actions { width: 18%; }
+    #random-playlist-page .table-song-layout col.col-num { width: 48px; }
+    #random-playlist-page .table-song-layout col.col-title { width: auto; }
+    #random-playlist-page .table-song-layout col.col-duration { width: 72px; }
+    #random-playlist-page .table-song-layout col.col-actions { width: 72px; }
     #random-playlist-page .table-song-layout .song-table-ellipsis {
         overflow: hidden;
         text-overflow: ellipsis;
@@ -39,7 +39,6 @@
     <div class="mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
             <div>
-                <h1 class="mb-2">随机歌单</h1>
                 <p class="text-muted mb-1">
                     <i class="bi bi-clock-history"></i> 生成于 {{ generated_at|date:"Y年m月d日 H:i" }}
                 </p>
@@ -61,8 +60,6 @@
                 <colgroup>
                     <col class="col-num">
                     <col class="col-title">
-                    <col class="col-artist">
-                    <col class="col-album">
                     <col class="col-duration">
                     <col class="col-actions">
                 </colgroup>
@@ -70,8 +67,6 @@
                     <tr>
                         <th>#</th>
                         <th>歌曲</th>
-                        <th>艺术家</th>
-                        <th>专辑</th>
                         <th>时长</th>
                         <th>操作</th>
                     </tr>
@@ -80,7 +75,7 @@
                     {% for song in songs %}
                     <tr>
                         <td>{{ forloop.counter }}</td>
-                        <td class="song-table-ellipsis" title="{{ song.title|escape }}">
+                        <td>
                             {% if song.file_path or song.original_path %}
                             <button type="button"
                                     class="song-title-play play-song-btn"
@@ -88,37 +83,34 @@
                                     data-song-title="{{ song.title|escapejs }}"
                                     data-song-artist="{{ song.artist|escapejs }}"
                                     data-song-id="{{ song.id }}"
-                                    title="播放 / 暂停"
+                                    {% if song.album %}data-album-name="{{ song.album.name }}"{% endif %}
+                                    title="{% if song.album %}{{ song.album.name }}{% else %}播放 / 暂停{% endif %}"
                                     aria-label="播放 {{ song.title|escape }}">
                                 <i class="bi bi-play-fill song-play-icon" aria-hidden="true"></i>
-                                <span class="song-play-label">{{ song.title }}</span>
+                                <span class="song-main-copy">
+                                    <span class="song-play-label">{{ song.title }}</span>
+                                    <span class="song-row-artist">{{ song.artist }}</span>
+                                </span>
                             </button>
                             {% else %}
-                            <span class="text-muted">{{ song.title }}（无文件）</span>
+                            <span class="song-main-copy">
+                                <span class="song-play-label text-muted">{{ song.title }}</span>
+                                <span class="song-row-artist">{{ song.artist }}</span>
+                            </span>
                             {% endif %}
                         </td>
-                        <td class="song-table-ellipsis" title="{{ song.artist|escape }}">{{ song.artist }}</td>
-                        <td class="song-table-ellipsis" title="{% if song.album %}{{ song.album.name|escape }}{% else %}-{% endif %}">{{ song.album.name|default:"-" }}</td>
-                        <td class="song-duration-cell">
-                            {% if song.duration %}
-                            {{ song.duration|floatformat:0 }}秒
-                            {% else %}
-                            -
-                            {% endif %}
-                        </td>
+                        <td class="song-duration-cell">{{ song.duration|mmss }}</td>
                         <td class="col-actions-cell">
-                            <div class="btn-group" role="group">
-                                <button type="button" class="btn btn-sm btn-secondary btn-icon add-to-playlist-btn"
-                                        data-song-id="{{ song.id }}"
-                                        title="加入歌单" aria-label="加入歌单">
-                                    <i class="bi bi-list-ul"></i>
-                                </button>
-                            </div>
+                            <button type="button" class="song-row-icon add-to-playlist-btn"
+                                    data-song-id="{{ song.id }}"
+                                    title="更多" aria-label="更多">
+                                <i class="bi bi-three-dots"></i>
+                            </button>
                         </td>
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="6" class="text-center text-muted">曲库暂无歌曲，请先扫描音乐</td>
+                        <td colspan="4" class="text-center text-muted">曲库暂无歌曲，请先扫描音乐</td>
                     </tr>
                     {% endfor %}
                 </tbody>
