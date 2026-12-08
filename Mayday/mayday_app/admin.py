@@ -7,9 +7,9 @@ from .models import Album, Song, Tour, TourVenue, Quote, Image, Playlist, Playli
 
 @admin.register(Album)
 class AlbumAdmin(admin.ModelAdmin):
-    list_display = ['name', 'release_date', 'song_count']
-    list_filter = ['release_date']
-    search_fields = ['name', 'description']
+    list_display = ['name', 'artist', 'release_date', 'song_count']
+    list_filter = ['release_date', 'artist']
+    search_fields = ['name', 'artist', 'description']
     date_hierarchy = 'release_date'
     
     def get_queryset(self, request):

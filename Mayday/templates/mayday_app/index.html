@@ -4,7 +4,6 @@
 {% block page_heading %}{% endblock %}
 
 {% block extra_css %}
-<style>
     /* 最近播放和歌曲列表共用同一套列宽 */
     #song-list .table-song-layout,
     #recent-plays .table-song-layout {
@@ -247,7 +246,6 @@
         text-align: left;
         cursor: pointer;
     }
-</style>
 {% endblock %}
 
 {% block content %}
@@ -332,9 +330,13 @@ window.favoritedSongIds = new Set([{% for id in favorited_ids %}{{ id }}{% if no
     
     <div class="mb-5">
         <a class="album-card random-play-card" href="{% url 'random_playlist' %}">
+            {% if sammi_cover %}
+            <img src="{{ sammi_cover }}" alt="" class="album-cover">
+            {% else %}
             <div class="album-cover album-cover-fallback" aria-hidden="true">
                 <i class="bi bi-shuffle"></i>
             </div>
+            {% endif %}
             <div class="album-info">
                 <h3 class="album-name">随机播放</h3>
                 <p class="album-meta">最多 30 首</p>

@@ -1,15 +1,35 @@
 """
 文件扫描模块 - 使用代理模式和委托模式
+
+目录规则（相对本次扫描的根目录）：
+- 歌手文件夹 / 专辑文件夹 / 歌曲：歌手取专辑文件夹的上一级，专辑取专辑文件夹。
+- 专辑文件夹若以「2000 - 」或「2012-」开头，年份写入发行日期，专辑名用后半段。
+- 专辑内的 CD1、CD1 - Sky、台版、明日版不单独当歌手。碟片目录忽略；
+  台版、引进版、明日版、末日版并进专辑名，例如「第二人生 (明日版)」。
+- 直接放在歌手文件夹里的歌曲不把该文件夹当专辑，改读文件标签。
 """
 from __future__ import annotations
 import os
+import re
+from datetime import date
 from pathlib import Path
-from typing import List, Dict, Any, Optional, TYPE_CHECKING
+from typing import List, Dict, Any, Optional
 from mutagen import File as MutagenFile
 from mutagen.id3 import ID3NoHeaderError
 from django.conf import settings
+from django.db import IntegrityError, transaction
 from .interfaces import MusicScannerInterface
 from .models import Song, Album
+
+_DISC_RE = re.compile(
+    r'^(?:cd|disc|disk)\s*\d+(?:\s*[-–—._].*|\s*\(.*\))?$',
+    re.IGNORECASE,
+)
+_YEAR_PREFIX_RE = re.compile(
+    r'^(?P<year>(?:19|20)\d{2})\s*[-–—._]\s*(?P<title>.+)$'
+)
+_EDITION_FOLDERS = {'台版', '引进版', '港版', '日版', '韩版', '明日版', '末日版'}
+
 
 def artist_identity_key(artist: str) -> str:
     """用于关联同一歌手的不同写法（如简繁体）"""
@@ -43,8 +63,83 @@ def _generate_pinyin_fields(artist: str) -> tuple[str, str]:
         # 如果pypinyin未安装，返回空字符串
         return '', ''
 
-if TYPE_CHECKING:
-    from .interfaces import SongInterface
+
+def _is_disc_folder(name: str) -> bool:
+    cleaned = (name or '').strip()
+    if not cleaned:
+        return False
+    if cleaned.casefold() == 'bonus':
+        return True
+    return bool(_DISC_RE.match(cleaned))
+
+
+def _peel_wrappers(dirs: List[str]) -> tuple[List[str], Optional[str]]:
+    """去掉末尾的碟片目录；版本目录（台版、明日版）返回给专辑名。"""
+    peeled = [part.strip() for part in dirs if part and part.strip()]
+    while peeled and _is_disc_folder(peeled[-1]):
+        peeled.pop()
+    edition = None
+    if len(peeled) >= 2 and peeled[-1] in _EDITION_FOLDERS:
+        edition = peeled.pop()
+    return peeled, edition
+
+
+def _split_album_folder(name: str) -> tuple[str, Optional[date]]:
+    """「2000 - 爱情万岁」「2012-十二新作」拆成专辑名和年份。"""
+    cleaned = (name or '').strip()
+    match = _YEAR_PREFIX_RE.match(cleaned)
+    if not match:
+        return cleaned, None
+    title = match.group('title').strip()
+    if not title:
+        return cleaned, None
+    try:
+        stamped = date(int(match.group('year')), 1, 1)
+    except ValueError:
+        stamped = None
+    return title, stamped
+
+
+def folder_artist_from_parts(dirs: List[str]) -> Optional[str]:
+    """从 Music 之下的目录层级得到歌手：专辑文件夹的上一级，散曲则是所在文件夹。"""
+    peeled, _edition = _peel_wrappers(dirs)
+    if len(peeled) >= 2:
+        return peeled[-2]
+    if len(peeled) == 1:
+        return peeled[0]
+    return None
+
+
+def _album_title(folder_name: str, edition: Optional[str]) -> tuple[str, Optional[date]]:
+    title, stamped = _split_album_folder(folder_name)
+    if edition:
+        title = f'{title} ({edition})'
+    return title, stamped
+
+
+def _parse_release_date(value: Any) -> Optional[date]:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    match = re.match(r'(\d{4})(?:[-/.]?(\d{2})(?:[-/.]?(\d{2}))?)?', text)
+    if not match:
+        return None
+    year = int(match.group(1))
+    month = int(match.group(2) or 1) or 1
+    day = int(match.group(3) or 1) or 1
+    try:
+        return date(year, month, day)
+    except ValueError:
+        try:
+            return date(year, 1, 1)
+        except ValueError:
+            return None
+
+
+def _normalize_name(name: str) -> str:
+    return (name or '').replace(' ', '').replace('　', '').strip().casefold()
 
 
 class MusicScanner(MusicScannerInterface):
@@ -53,38 +148,87 @@ class MusicScanner(MusicScannerInterface):
     # 支持的音频格式
     SUPPORTED_FORMATS = {'.mp3', '.flac', '.wav', '.m4a', '.aac', '.ogg'}
     
-    # 允许创建专辑的目录（只有从此目录扫描的文件才会创建新专辑）
-    ALLOWED_ALBUM_DIRECTORY = r'D:\Music\五月天'
-    
     def __init__(self, directory_path: Optional[str] = None):
         self.directory_path = directory_path or settings.MUSIC_DIRECTORY
         self._scan_root: Optional[str] = None
+        self._library_mode = False
         self._path_index: Optional[Dict[str, int]] = None
+        self._album_exact: Dict[tuple, Album] = {}
+        self._album_pinyin: Dict[tuple, List[Album]] = {}
     
-    def _default_artist(self) -> str:
-        """方案 A：元信息无艺术家时，使用扫描根目录的文件夹名"""
-        root = self._scan_root or self.directory_path
-        if root:
-            name = Path(root).name.strip()
-            if name:
-                return name
+    def _dir_key(self, path: Path) -> Path:
+        try:
+            return path.resolve()
+        except (OSError, RuntimeError):
+            return path.absolute()
+    
+    def _relative_dirs(self, file_path: Path) -> List[str]:
+        if not self._scan_root:
+            return []
+        root = self._dir_key(Path(self._scan_root))
+        try:
+            relative = self._dir_key(file_path).relative_to(root)
+        except ValueError:
+            return []
+        return [part.strip() for part in relative.parts[:-1] if part.strip()]
+    
+    def _detect_library_mode(self, files: List[Path]) -> bool:
+        """扫描根下若出现「文件夹/专辑/歌曲」，根目录是曲库；否则根目录本身是歌手。"""
+        for file_path in files:
+            peeled, _edition = _peel_wrappers(self._relative_dirs(file_path))
+            if len(peeled) >= 2:
+                return True
+        return False
+    
+    def _classify(self, file_path: Path) -> Dict[str, Any]:
+        dirs = self._relative_dirs(file_path)
+        peeled, edition = _peel_wrappers(dirs)
+        root_name = Path(self._scan_root).name.strip() if self._scan_root else ''
+        if len(peeled) >= 2:
+            album_name, folder_date = _album_title(peeled[-1], edition)
+            return {
+                'source': 'folder',
+                'artist': peeled[-2],
+                'album': album_name,
+                'folder_date': folder_date,
+                'artist_fallback': peeled[-2],
+            }
+        if len(peeled) == 1:
+            if self._library_mode:
+                return {
+                    'source': 'tags',
+                    'artist': None,
+                    'album': None,
+                    'folder_date': None,
+                    'artist_fallback': peeled[0],
+                }
+            album_name, folder_date = _album_title(peeled[0], edition)
+            return {
+                'source': 'folder',
+                'artist': root_name,
+                'album': album_name,
+                'folder_date': folder_date,
+                'artist_fallback': root_name,
+            }
+        return {
+            'source': 'tags',
+            'artist': None,
+            'album': None,
+            'folder_date': None,
+            'artist_fallback': None if self._library_mode else root_name,
+        }
+    
+    def _resolve_tagged_artist(self, tag_artist: Optional[str], fallback: Optional[str]) -> str:
+        """散曲优先用标签；标签与所在歌手文件夹只是简繁差异时，用文件夹名。"""
+        folder = (fallback or '').strip()
+        tag = (tag_artist or '').strip()
+        if tag and folder and artist_identity_key(tag) == artist_identity_key(folder):
+            return folder[:100]
+        if tag:
+            return tag[:100]
+        if folder:
+            return folder[:100]
         return '未知艺术家'
-    
-    def _resolve_artist(self, tag_artist: Optional[str]) -> str:
-        """优先使用元信息艺术家，否则使用扫描根目录名"""
-        if tag_artist and str(tag_artist).strip():
-            return str(tag_artist).strip()
-        return self._default_artist()
-    
-    def _canonical_artist(self, tag_artist: Optional[str]) -> str:
-        """入库用艺术家名：与扫描根目录仅简繁差异时统一为文件夹名"""
-        resolved = self._resolve_artist(tag_artist)
-        folder = self._default_artist()
-        if folder == '未知艺术家':
-            return resolved
-        if artist_identity_key(resolved) == artist_identity_key(folder):
-            return folder
-        return resolved
     
     def _path_variants(self, file_path: Path) -> List[str]:
         """生成用于匹配的路径变体（resolve / absolute）"""
@@ -119,6 +263,78 @@ class MusicScanner(MusicScannerInterface):
                     return Song.objects.filter(pk=song_id).first()
         return None
     
+    def _remember_album(self, album: Album) -> None:
+        identity = artist_identity_key(album.artist or '')
+        norm = _normalize_name(album.name)
+        self._album_exact[(identity, norm)] = album
+        pinyin, _initial = _generate_pinyin_fields(norm)
+        if not pinyin:
+            return
+        bucket = self._album_pinyin.setdefault((identity, pinyin.lower()), [])
+        if all(item.pk != album.pk for item in bucket):
+            bucket.append(album)
+    
+    def _build_album_index(self) -> None:
+        self._album_exact = {}
+        self._album_pinyin = {}
+        for album in Album.objects.all():
+            self._remember_album(album)
+    
+    def _find_album(self, name: str, artist: str) -> Optional[Album]:
+        identity = artist_identity_key(artist)
+        norm = _normalize_name(name)
+        exact = self._album_exact.get((identity, norm))
+        if exact is not None:
+            return exact
+        pinyin, _initial = _generate_pinyin_fields(norm)
+        if pinyin:
+            hits = self._album_pinyin.get((identity, pinyin.lower()), [])
+            if len(hits) == 1:
+                return hits[0]
+        if identity:
+            blank = self._album_exact.get(('', norm))
+            if blank is not None and not (blank.artist or '').strip():
+                return blank
+        return None
+    
+    def _get_or_create_album(
+        self,
+        name: str,
+        artist: str,
+        release_date: Optional[date] = None,
+    ) -> Optional[Album]:
+        cleaned_name = (name or '').strip()[:200]
+        cleaned_artist = (artist or '').strip()[:100]
+        if not cleaned_name:
+            return None
+        album = self._find_album(cleaned_name, cleaned_artist)
+        if album is None:
+            album = Album(
+                name=cleaned_name,
+                artist=cleaned_artist,
+                release_date=release_date,
+            )
+            try:
+                with transaction.atomic():
+                    album.save()
+            except IntegrityError:
+                album = Album.objects.filter(artist=cleaned_artist, name=cleaned_name).first()
+                if album is None:
+                    return None
+            self._remember_album(album)
+            return album
+        changed = False
+        if not (album.artist or '').strip() and cleaned_artist:
+            album.artist = cleaned_artist
+            changed = True
+        if album.release_date is None and release_date is not None:
+            album.release_date = release_date
+            changed = True
+        if changed:
+            album.save()
+            self._remember_album(album)
+        return album
+    
     def scan_directory(self, directory_path: str) -> List[Song]:
         """扫描目录并返回歌曲列表"""
         songs = []
@@ -127,39 +343,56 @@ class MusicScanner(MusicScannerInterface):
         if not path.exists():
             return songs
         
-        self._scan_root = directory_path
+        self._scan_root = str(path)
+        audio_files = [
+            file_path for file_path in path.rglob('*')
+            if file_path.is_file() and file_path.suffix.lower() in self.SUPPORTED_FORMATS
+        ]
+        self._library_mode = self._detect_library_mode(audio_files)
         self._build_path_index()
+        self._build_album_index()
         try:
-            # 递归扫描所有音频文件
-            for file_path in path.rglob('*'):
-                # 确保是文件而不是目录
-                if file_path.is_file() and file_path.suffix.lower() in self.SUPPORTED_FORMATS:
-                    try:
-                        metadata = self.extract_metadata(str(file_path))
-                        if metadata:
-                            # 创建或更新歌曲记录
-                            song = self._create_or_update_song(file_path, metadata)
-                            if song:
-                                songs.append(song)
-                    except Exception as e:
-                        print(f"Error processing {file_path}: {e}")
+            for file_path in audio_files:
+                try:
+                    metadata = self.extract_metadata(str(file_path))
+                    if metadata:
+                        song = self._create_or_update_song(file_path, metadata)
+                        if song:
+                            songs.append(song)
+                except Exception as e:
+                    print(f"Error processing {file_path}: {e}")
         finally:
             self._scan_root = None
+            self._library_mode = False
             self._path_index = None
+            self._album_exact = {}
+            self._album_pinyin = {}
         
         return songs
     
     def extract_metadata(self, file_path: str) -> Dict[str, Any]:
-        """提取音频文件元数据 - 委托给mutagen库"""
+        """提取音频文件元数据 - 委托给mutagen库。歌手和专辑由目录规则决定。"""
         try:
             audio_file = MutagenFile(file_path)
             if audio_file is None:
-                return {}
+                return {
+                    'title': Path(file_path).stem,
+                    'artist': None,
+                    'album': None,
+                    'track_number': None,
+                    'duration': None,
+                    'release_date': None,
+                }
             
             tag_artist = (
                 self._get_tag(audio_file, 'TPE1')
                 or self._get_tag(audio_file, 'ARTIST')
                 or self._get_tag(audio_file, 'artist')
+            )
+            tag_album = (
+                self._get_tag(audio_file, 'TALB')
+                or self._get_tag(audio_file, 'ALBUM')
+                or self._get_tag(audio_file, 'album')
             )
             metadata = {
                 'title': (
@@ -168,14 +401,18 @@ class MusicScanner(MusicScannerInterface):
                     or self._get_tag(audio_file, 'title')
                     or Path(file_path).stem
                 ),
-                'artist': self._canonical_artist(tag_artist),
-                'album': (
-                    self._get_tag(audio_file, 'TALB')
-                    or self._get_tag(audio_file, 'ALBUM')
-                    or self._get_tag(audio_file, 'album')
-                ),
+                'artist': (tag_artist or '').strip() or None,
+                'album': (tag_album or '').strip() or None,
                 'track_number': self._get_tag(audio_file, 'TRCK') or self._get_tag(audio_file, 'TRACKNUMBER'),
                 'duration': audio_file.info.length if hasattr(audio_file.info, 'length') else None,
+                'release_date': _parse_release_date(
+                    self._get_tag(audio_file, 'TDRC')
+                    or self._get_tag(audio_file, 'TYER')
+                    or self._get_tag(audio_file, 'DATE')
+                    or self._get_tag(audio_file, 'date')
+                    or self._get_tag(audio_file, 'YEAR')
+                    or self._get_tag(audio_file, 'year')
+                ),
             }
             
             # 清理track_number
@@ -199,10 +436,11 @@ class MusicScanner(MusicScannerInterface):
             # 返回基本元数据，确保文件仍然可以被添加到数据库
             return {
                 'title': Path(file_path).stem,
-                'artist': self._canonical_artist(None),
+                'artist': None,
                 'album': None,
                 'track_number': None,
                 'duration': None,
+                'release_date': None,
             }
     
     def _get_tag(self, audio_file, tag_name: str) -> Optional[str]:
@@ -218,43 +456,26 @@ class MusicScanner(MusicScannerInterface):
     def _create_or_update_song(self, file_path: Path, metadata: Dict[str, Any]) -> Optional[Song]:
         """创建或更新歌曲记录"""
         try:
-            # 检查文件路径是否在允许创建专辑的目录下
-            try:
-                file_path_resolved = file_path.resolve()
-                allowed_dir = Path(self.ALLOWED_ALBUM_DIRECTORY).resolve()
-                is_in_allowed_directory = str(file_path_resolved).startswith(str(allowed_dir))
-            except (OSError, RuntimeError):
-                # 如果路径解析失败，使用绝对路径比较
-                try:
-                    file_path_abs = file_path.absolute()
-                    allowed_dir_abs = Path(self.ALLOWED_ALBUM_DIRECTORY).absolute()
-                    is_in_allowed_directory = str(file_path_abs).startswith(str(allowed_dir_abs))
-                except Exception:
-                    # 如果都失败，默认不允许创建专辑
-                    is_in_allowed_directory = False
-            
-            # 查找已存在的专辑（禁止创建新专辑）
-            # 只关联到数据库中已存在的专辑，不会创建新专辑
-            album = None
-            if metadata.get('album'):
-                # 规范化专辑名称：去除首尾空格
-                album_name = metadata['album'].strip()
+            placement = self._classify(file_path)
+            if placement['source'] == 'folder':
+                artist = ((placement.get('artist') or '').strip() or '未知艺术家')[:100]
+                album_name = (placement.get('album') or '').strip()
+                release_date = metadata.get('release_date') or placement.get('folder_date')
+                album = self._get_or_create_album(album_name, artist, release_date)
+            else:
+                artist = self._resolve_tagged_artist(
+                    metadata.get('artist'),
+                    placement.get('artist_fallback'),
+                )
+                album_name = (metadata.get('album') or '').strip()
                 if album_name:
-                    # 先尝试精确匹配
-                    album = Album.objects.filter(name=album_name).first()
-                    # 如果没有找到，尝试模糊匹配（去除所有空格后比较）
-                    # 使用数据库查询优化，避免加载所有专辑到内存
-                    if not album:
-                        normalized_name = album_name.replace(' ', '').replace('　', '')
-                        # 获取所有专辑并检查规范化后的名称
-                        albums = Album.objects.all().only('id', 'name')
-                        for existing_album in albums:
-                            normalized_existing = existing_album.name.replace(' ', '').replace('　', '')
-                            if normalized_existing == normalized_name:
-                                album = existing_album
-                                break
-                    # 注意：禁止创建新专辑
-                    # 如果专辑不存在，album保持为None，歌曲将不关联任何专辑
+                    album = self._get_or_create_album(
+                        album_name,
+                        artist,
+                        metadata.get('release_date'),
+                    )
+                else:
+                    album = None
             
             path_variants = self._path_variants(file_path)
             original_path_str = path_variants[0] if path_variants else str(file_path)
@@ -262,13 +483,12 @@ class MusicScanner(MusicScannerInterface):
             # 仅按路径匹配已有记录，避免标题+艺术家误关联到其它文件
             song = self._find_song_by_path(path_variants)
             
-            artist = metadata.get('artist') or self._canonical_artist(None)
-            # 生成拼音字段
             artist_pinyin, artist_initial = _generate_pinyin_fields(artist)
+            title = ((metadata.get('title') or '').strip() or file_path.stem)[:200]
             
             if song:
                 # 更新现有记录
-                song.title = metadata.get('title', file_path.stem)
+                song.title = title
                 song.artist = artist
                 song.artist_pinyin = artist_pinyin
                 song.artist_initial = artist_initial
@@ -284,7 +504,7 @@ class MusicScanner(MusicScannerInterface):
             else:
                 # 创建新记录
                 song = Song.objects.create(
-                    title=metadata.get('title', file_path.stem),
+                    title=title,
                     artist=artist,
                     artist_pinyin=artist_pinyin,
                     artist_initial=artist_initial,
@@ -330,4 +550,3 @@ class MusicScannerProxy:
     def clear_cache(self):
         """清除缓存"""
         self._cache.clear()
-

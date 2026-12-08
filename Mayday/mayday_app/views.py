@@ -232,24 +232,45 @@ def _sample_songs(limit=30):
     return [song_map[pk] for pk in selected_ids if pk in song_map]
 
 
+def _album_artist_label(album):
+    """专辑上的歌手优先用专辑自己的字段，旧数据才从歌曲里归纳。"""
+    stored = (getattr(album, 'artist', None) or '').strip()
+    if stored:
+        return stored
+    artist_names = []
+    seen_artists = set()
+    for song in album.songs.all():
+        artist_name = (song.artist or '').strip()
+        if not artist_name or artist_name in seen_artists:
+            continue
+        seen_artists.add(artist_name)
+        artist_names.append(artist_name)
+        if len(artist_names) == 2:
+            break
+    if not artist_names:
+        return '未知歌手'
+    if len(artist_names) == 1:
+        return artist_names[0]
+    return f'{artist_names[0]} 等'
+
+
 def _label_album_artists(albums):
     for album in albums:
-        artist_names = []
-        seen_artists = set()
-        for song in album.songs.all():
-            artist_name = (song.artist or '').strip()
-            if not artist_name or artist_name in seen_artists:
-                continue
-            seen_artists.add(artist_name)
-            artist_names.append(artist_name)
-            if len(artist_names) == 2:
-                break
-        if not artist_names:
-            album.artist_label = '未知歌手'
-        elif len(artist_names) == 1:
-            album.artist_label = artist_names[0]
-        else:
-            album.artist_label = f'{artist_names[0]} 等'
+        album.artist_label = _album_artist_label(album)
+
+
+def _random_sammi_cover():
+    folder = Path(settings.BASE_DIR) / 'static' / 'vendor' / 'sammi'
+    if not folder.is_dir():
+        return ''
+    names = [
+        path.name for path in folder.iterdir()
+        if path.suffix.lower() in {'.jpg', '.jpeg', '.png', '.webp', '.gif'}
+    ]
+    if not names:
+        return ''
+    from django.templatetags.static import static
+    return static(f'vendor/sammi/{random.choice(names)}')
 
 
 def index(request):
@@ -280,6 +301,7 @@ def index(request):
         'songs': songs,  # 分页后的歌曲对象
         'songs_start_index': songs_start_index,  # 歌曲列表起始索引
         'favorited_ids': favorited_ids,
+        'sammi_cover': _random_sammi_cover(),
     }
     
     return render(request, 'mayday_app/index.html', context)
@@ -475,18 +497,7 @@ class AlbumSearchView(APIView):
         albums = Album.objects.filter(name__icontains=query).prefetch_related('songs')[:30]
         results = []
         for album in albums:
-            artists = []
-            for song in album.songs.all():
-                if song.artist and song.artist not in artists:
-                    artists.append(song.artist)
-                if len(artists) >= 2:
-                    break
-            if not artists:
-                artist_label = '未知歌手'
-            elif len(artists) == 1:
-                artist_label = artists[0]
-            else:
-                artist_label = f'{artists[0]} 等'
+            artist_label = _album_artist_label(album)
             results.append({
                 'id': album.id,
                 'name': album.name,

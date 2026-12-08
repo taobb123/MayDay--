@@ -19,13 +19,18 @@
         </div>
         <div class="col-md-8">
             <h1>{{ album.name }}</h1>
+            {% if album.artist %}
+            <p class="text-muted">{{ album.artist }}</p>
+            {% endif %}
+            {% if album.release_date %}
             <p class="text-muted">
                 <i class="bi bi-calendar3"></i> 发行日期：{{ album.release_date|date:"Y年m月d日" }}
             </p>
+            {% endif %}
             {% if album.description %}
-            <div class="mt-3">
+            <div class="album-description">
                 <h5>专辑介绍</h5>
-                <p>{{ album.description|linebreaks }}</p>
+                {{ album.description|linebreaks }}
             </div>
             {% endif %}
         </div>

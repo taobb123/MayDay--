@@ -23,7 +23,7 @@ class AlbumSerializer(serializers.ModelSerializer):
     
     class Meta:
         model = Album
-        fields = ['id', 'name', 'release_date', 'cover_image', 'description', 
+        fields = ['id', 'name', 'artist', 'release_date', 'cover_image', 'description', 
                   'songs', 'song_count', 'created_at']
     
     def get_song_count(self, obj):

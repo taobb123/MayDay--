@@ -17,23 +17,56 @@ if TYPE_CHECKING:
 class Album(models.Model):
     """专辑模型 - 实现AlbumInterface"""
     name = models.CharField(max_length=200, verbose_name='专辑名称')
-    release_date = models.DateField(verbose_name='发行日期')
+    artist = models.CharField(max_length=100, blank=True, default='', verbose_name='歌手')
+    artist_pinyin = models.CharField(max_length=255, blank=True, default='', verbose_name='歌手拼音')
+    artist_initial = models.CharField(max_length=1, blank=True, default='', verbose_name='歌手首字母')
+    release_date = models.DateField(null=True, blank=True, verbose_name='发行日期')
     cover_image = models.ImageField(upload_to='albums/', null=True, blank=True, verbose_name='封面图片')
     description = models.TextField(blank=True, verbose_name='描述')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
     class Meta:
-        ordering = ['-release_date']
+        ordering = ['-release_date', 'name']
         verbose_name = '专辑'
         verbose_name_plural = '专辑'
+        constraints = [
+            models.UniqueConstraint(fields=['artist', 'name'], name='uniq_album_artist_name'),
+        ]
     
     def __str__(self):
+        if self.artist:
+            return f'{self.artist} - {self.name}'
         return self.name
+
+    def save(self, *args, **kwargs):
+        """保存时同步歌手拼音，保证按歌手归并专辑"""
+        if self.artist:
+            try:
+                from pypinyin import lazy_pinyin, Style
+
+                pinyin_list = lazy_pinyin(self.artist, style=Style.NORMAL)
+                pinyin = ''.join(pinyin_list)
+                initial = pinyin[0].upper() if pinyin else (
+                    self.artist[0].upper() if self.artist else ''
+                )
+                self.artist_pinyin = pinyin
+                self.artist_initial = initial
+            except ImportError:
+                pass
+        else:
+            self.artist_pinyin = ''
+            self.artist_initial = ''
+        super().save(*args, **kwargs)
     
     # 实现AlbumInterface
     def get_date(self) -> datetime:
-        return datetime.combine(self.release_date, datetime.min.time())
+        if self.release_date:
+            return datetime.combine(self.release_date, datetime.min.time())
+        created = self.created_at
+        if created is not None:
+            return created.replace(tzinfo=None) if created.tzinfo else created
+        return datetime.min
     
     def get_title(self) -> str:
         return self.name
@@ -41,8 +74,10 @@ class Album(models.Model):
     def get_content(self) -> Dict[str, Any]:
         return {
             'name': self.name,
+            'artist': self.artist,
             'description': self.description,
             'cover_image': self.cover_image.url if self.cover_image else None,
+            'release_date': self.release_date.isoformat() if self.release_date else None,
         }
     
     def get_type(self) -> str:

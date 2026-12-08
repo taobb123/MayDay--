@@ -4,7 +4,6 @@
 {% block page_heading %}专辑{% endblock %}
 
 {% block extra_css %}
-<style>
     nav[aria-label="专辑分页"] {
         display: flex;
         justify-content: center;
@@ -75,7 +74,6 @@
         cursor: pointer;
     }
     .list-pager-go:hover { color: var(--text-primary); }
-</style>
 {% endblock %}
 
 {% block content %}
@@ -94,7 +92,9 @@
             <div class="album-info">
                 <h3 class="album-name" title="{{ album.name }}">{{ album.name }}</h3>
                 <p class="album-meta">{{ album.artist_label }}</p>
+                {% if album.release_date %}
                 <p class="album-meta">{{ album.release_date|date:"Y-m-d" }}</p>
+                {% endif %}
             </div>
         </a>
         {% endfor %}

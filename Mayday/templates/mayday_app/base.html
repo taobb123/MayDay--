@@ -179,7 +179,8 @@
             padding: 0;
             display: block;
             overflow: hidden;
-            z-index: 20;
+            position: relative;
+            z-index: 1100;
             height: 100%;
             max-height: 100%;
             box-sizing: border-box;
@@ -190,15 +191,24 @@
             height: 100%;
             max-height: 100%;
             overflow-x: hidden;
-            overflow-y: scroll;
+            overflow-y: auto;
             overscroll-behavior: contain;
             padding: 0;
+            scrollbar-width: none;
+            scrollbar-color: transparent transparent;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .app-sidebar-scroll:hover {
             scrollbar-width: thin;
             scrollbar-color: #6b6560 transparent;
-            -webkit-overflow-scrolling: touch;
         }
         
         .app-sidebar-scroll::-webkit-scrollbar {
+            width: 0;
+        }
+
+        .app-sidebar-scroll:hover::-webkit-scrollbar {
             width: 6px;
         }
         
@@ -232,7 +242,6 @@
             border-top: 1px solid var(--bg-divider);
         }
         
-        /* 播放器悬浮：壳层仍占满视口，不预留底部空带 */
         body.player-shell-active .app-sidebar,
         body.player-shell-active .app-main {
             max-height: 100%;
@@ -575,14 +584,6 @@
             .sidebar-toggle { display: inline-flex; align-items: center; justify-content: center; }
             .app-content { padding: var(--space-3) var(--space-3) calc(var(--player-offset) + var(--space-3)); }
             .app-topbar { padding: var(--space-1) var(--space-3); }
-            .music-player,
-            .music-player.active {
-                left: 0;
-                right: 0;
-                width: auto;
-                max-width: none;
-                transform: none;
-            }
             .player-collapsed-view {
                 border-radius: 0;
             }
@@ -600,10 +601,10 @@
         .music-player {
             position: fixed;
             left: var(--sidebar-width);
-            right: 0;
+            right: auto;
             bottom: 0;
-            width: auto;
-            max-width: none;
+            width: calc(100vw - var(--sidebar-width));
+            max-width: calc(100vw - var(--sidebar-width));
             background: transparent;
             color: var(--text-primary);
             padding: 0;
@@ -627,10 +628,10 @@
             max-height: min(90vh, calc(100vh - 48px));
             height: auto;
             overflow: visible;
-            width: auto;
-            max-width: none;
+            width: calc(100vw - var(--sidebar-width));
+            max-width: calc(100vw - var(--sidebar-width));
             left: var(--sidebar-width);
-            right: 0;
+            right: auto;
             bottom: 0;
             margin: 0;
             padding: 0;
@@ -1807,6 +1808,22 @@
         .album-hero-fallback i {
             font-size: 48px;
         }
+
+        .album-description {
+            margin-top: var(--space-2);
+            color: var(--text-primary);
+            font-size: 14px;
+            line-height: 2;
+        }
+
+        .album-description p {
+            margin: 0 0 var(--space-2);
+            line-height: 2;
+        }
+
+        .album-description p:last-child {
+            margin-bottom: 0;
+        }
         
         .album-cover-fallback {
             display: flex;
@@ -2773,7 +2790,7 @@
             color: var(--primary);
         }
     </style>
-    {% block extra_css %}{% endblock %}
+    <style id="pageExtraCss">{% block extra_css %}{% endblock %}</style>
 </head>
 <body>
     <div class="app-shell">
@@ -2942,6 +2959,7 @@
         let sleepTimer = null; // { mode: 'time'|'afterCurrent', deadline?: number }
         let timerCheckInterval = null;
         let isRestoringPlayer = false; // 是否正在恢复播放器状态
+        let suppressPauseStatus = false; // 换歌时的暂停事件不改播放样式
         let volumeBeforeMute = 0.8;
         let isMuted = false;
         
@@ -3891,6 +3909,7 @@
             
             if (isSameSong) {
                 if (player.paused) {
+                    updatePlayPauseButtons(true);
                     player.play().catch(() => updatePlayPauseButtons(false));
                 } else {
                     updatePlayPauseButtons(true);
@@ -3900,9 +3919,10 @@
                 return;
             }
             
+            suppressPauseStatus = true;
             player.pause();
             player.src = songUrl;
-            setPlayerStatus('loading');
+            updatePlayPauseButtons(true);
             
             // 设置错误监听器（在加载前设置）
             player.addEventListener('error', function(e) {
@@ -3944,6 +3964,7 @@
             try {
                 await player.load(); // 加载音频
                 await player.play(); // 播放音频
+                updatePlayPauseButtons(true);
             } catch (error) {
                 // 区分自动播放阻止和其他错误
                 if (error.name === 'NotAllowedError') {
@@ -3954,6 +3975,8 @@
                     setPlayerStatus('error');
                 }
                 updatePlayPauseButtons(false);
+            } finally {
+                suppressPauseStatus = false;
             }
             
             // 歌词异步加载，不阻塞切歌
@@ -4772,6 +4795,7 @@
                 executePageScripts(pageContent);
                 syncAppLocation(doc);
                 syncSidebarPlaylists(doc);
+                syncPageExtraCss(doc);
                 
                 if (doc.title) document.title = doc.title;
                 
@@ -4903,6 +4927,13 @@
             const current = document.getElementById('sidebarPlaylists');
             if (!next || !current) return;
             current.innerHTML = next.innerHTML;
+        }
+
+        function syncPageExtraCss(doc) {
+            const next = doc.getElementById('pageExtraCss');
+            const current = document.getElementById('pageExtraCss');
+            if (!next || !current) return;
+            current.textContent = next.textContent;
         }
 
         function isHomePath(path) {
@@ -5073,11 +5104,12 @@
                 savePlayerState();
             });
 
-            player.addEventListener('waiting', function() {
-                if (!player.paused) setPlayerStatus('loading');
+            player.addEventListener('playing', function() {
+                updatePlayPauseButtons(true);
             });
             
             player.addEventListener('pause', function() {
+                if (suppressPauseStatus || !player.paused) return;
                 if (!document.getElementById('musicPlayer')?.classList.contains('is-error')) {
                     setPlayerStatus('paused');
                 }
