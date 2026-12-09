@@ -489,6 +489,23 @@
             text-align: left;
             cursor: pointer;
         }
+
+        .app-search-results {
+            flex-shrink: 0;
+            max-height: 46%;
+            overflow: auto;
+            padding: 0 var(--space-4);
+            border-bottom: 1px solid var(--bg-divider);
+            background: var(--bg-primary);
+        }
+        .app-search-results[hidden] { display: none !important; }
+        #searchResults .song-list-table {
+            table-layout: fixed;
+            width: 100%;
+        }
+        #searchResults .song-list-table col.col-num { width: 48px; }
+        #searchResults .song-list-table col.col-duration { width: 72px; }
+        #searchResults .song-list-table col.col-actions { width: 88px; }
         
         .app-content {
             flex: 1;
@@ -2851,6 +2868,14 @@
                     <div id="searchHistory" class="home-search-history" hidden></div>
                 </form>
             </header>
+            <div id="searchResults" class="app-search-results" hidden>
+                <div class="d-flex justify-content-end">
+                    <button type="button" class="song-row-icon" onclick="closeSearchResults()" title="关闭" aria-label="关闭">
+                        <i class="bi bi-x"></i>
+                    </button>
+                </div>
+                <div id="searchResultsContent"></div>
+            </div>
             <div id="pageContent" class="app-content">
                 <div class="main-container">
                     {% block content %}{% endblock %}
@@ -2859,6 +2884,28 @@
         </div>
     </div>
     
+    <div class="modal fade" id="selectPlaylistModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">选择歌单</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="playlistList" style="max-height: 400px; overflow-y: auto;">
+                        <p class="text-muted text-center">加载中...</p>
+                    </div>
+                    <input type="hidden" id="currentSongIdForPlaylist">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-icon" data-bs-dismiss="modal" title="关闭" aria-label="关闭">
+                        <i class="bi bi-x-lg"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- 音乐播放器 -->
     <div class="music-player" id="musicPlayer">
         <div class="player-collapsed-view">
@@ -2962,6 +3009,7 @@
         let suppressPauseStatus = false; // 换歌时的暂停事件不改播放样式
         let volumeBeforeMute = 0.8;
         let isMuted = false;
+        let searchTimeout = null;
         
         // 判断播放器是否处于激活（显示）状态
         function isPlayerActive() {
@@ -4763,6 +4811,27 @@
             }
         }
         
+        function jumpToPagedList(event, pageParam, totalPages, hashAnchor) {
+            if (event) event.preventDefault();
+            const form = event && event.target;
+            const input = form ? form.querySelector('.list-pager-input') : null;
+            let page = parseInt(input && input.value, 10);
+            if (Number.isNaN(page) || page < 1) page = 1;
+            const maxPage = Number(totalPages) || 1;
+            if (page > maxPage) page = maxPage;
+            if (input) input.value = page;
+
+            const params = new URLSearchParams();
+            params.set(pageParam, String(page));
+            const path = (form && form.dataset.path) || location.pathname || '/';
+            const hash = hashAnchor ? `#${hashAnchor}` : '';
+            const url = `${path}?${params.toString()}${hash}`;
+            if (typeof navigateToUrl === 'function') navigateToUrl(url);
+            else location.href = url;
+            return false;
+        }
+        window.jumpToPagedList = jumpToPagedList;
+
         let isSoftNavigating = false;
         
         async function navigateToUrl(href, options = {}) {
@@ -4984,27 +5053,375 @@
             });
         }
         
+        const SEARCH_HISTORY_KEY = 'maydaySearchHistory';
+
+        function currentSearchMode() {
+            return document.querySelector('.home-search-mode.is-active')?.dataset.mode || 'song';
+        }
+
+        function formatDuration(value) {
+            const total = Math.floor(Number(value));
+            if (!Number.isFinite(total) || total < 0) return '-';
+            return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+        }
+
+        function readSearchHistory() {
+            try {
+                const items = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || '[]');
+                return Array.isArray(items) ? items.filter(item => item && item.q) : [];
+            } catch (error) {
+                return [];
+            }
+        }
+
+        function rememberSearch(query, mode) {
+            const items = readSearchHistory().filter(item => item.q !== query);
+            items.unshift({ q: query, mode: mode || 'song' });
+            localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(items.slice(0, 8)));
+        }
+
+        function showSearchHistory() {
+            const box = document.getElementById('searchHistory');
+            const input = document.getElementById('searchInput');
+            if (!box || !input || input.value.trim()) {
+                if (box) box.hidden = true;
+                return;
+            }
+            const items = readSearchHistory();
+            if (!items.length) {
+                box.hidden = true;
+                return;
+            }
+            box.innerHTML = items.map(item =>
+                `<button type="button" data-q="${escapeHtml(item.q)}" data-mode="${escapeHtml(item.mode || 'song')}">${escapeHtml(item.q)}</button>`
+            ).join('');
+            box.hidden = false;
+        }
+
+        function setSearchMode(mode) {
+            document.querySelectorAll('.home-search-mode').forEach(button => {
+                const active = button.dataset.mode === mode;
+                button.classList.toggle('is-active', active);
+                button.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+        }
+
+        function handleSearchInput() {
+            const input = document.getElementById('searchInput');
+            const box = document.getElementById('searchHistory');
+            if (box) box.hidden = true;
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => {
+                const query = input ? input.value.trim() : '';
+                const minLength = currentSearchMode() === 'artist' ? 1 : 2;
+                if (query.length >= minLength) performSearch();
+                else if (!query) closeSearchResults();
+            }, 500);
+        }
+
+        function syncSearchQuery(query, mode) {
+            const url = new URL(location.href);
+            if (query) {
+                url.searchParams.set('q', query);
+                url.searchParams.set('mode', mode || 'song');
+            } else {
+                url.searchParams.delete('q');
+                url.searchParams.delete('mode');
+            }
+            if (url.hash === '#home-search') url.hash = '';
+            history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+        }
+
+        function showSearchMessage(text) {
+            const resultsDiv = document.getElementById('searchResults');
+            const contentDiv = document.getElementById('searchResultsContent');
+            if (!resultsDiv || !contentDiv) return;
+            contentDiv.innerHTML = `<p class="text-muted text-center">${text}</p>`;
+            resultsDiv.hidden = false;
+        }
+
+        function songResultRow(song, index) {
+            const title = escapeHtml(song.title || '');
+            const artist = escapeHtml(song.artist || '');
+            const albumName = escapeHtml(song.album_name || '');
+            const favorited = window.favoritedSongIds && window.favoritedSongIds.has(Number(song.id));
+            return `
+                <tr>
+                    <td>${index + 1}</td>
+                    <td>
+                        <button type="button"
+                                class="song-title-play play-song-btn"
+                                data-play-url="/play/${song.id}/"
+                                data-song-title="${title}"
+                                data-song-artist="${artist}"
+                                data-song-id="${song.id}"
+                                data-album-name="${albumName}"
+                                title="${albumName || '播放'}"
+                                aria-label="播放 ${title}">
+                            <i class="bi bi-play-fill song-play-icon" aria-hidden="true"></i>
+                            <span class="song-main-copy">
+                                <span class="song-play-label">${title}</span>
+                                <span class="song-row-artist">${artist}</span>
+                            </span>
+                        </button>
+                    </td>
+                    <td>${formatDuration(song.duration)}</td>
+                    <td class="col-actions-cell">
+                        <div class="song-row-actions">
+                            <button type="button" class="song-row-icon btn-favorite ${favorited ? 'is-favorited' : ''}"
+                                    onclick="toggleFavorite(${song.id}, this)" title="收藏" aria-label="收藏">
+                                <i class="bi ${favorited ? 'bi-heart-fill' : 'bi-heart'}"></i>
+                            </button>
+                            <button type="button" class="song-row-icon" onclick="showPlaylistModal(${song.id})"
+                                    title="更多" aria-label="更多">
+                                <i class="bi bi-three-dots"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        }
+
+        function renderSongResults(songs, emptyText, headingHtml) {
+            const resultsDiv = document.getElementById('searchResults');
+            const contentDiv = document.getElementById('searchResultsContent');
+            if (!resultsDiv || !contentDiv) return;
+            if (!songs || !songs.length) {
+                contentDiv.innerHTML = `<p class="text-muted text-center">${emptyText}</p>`;
+                resultsDiv.hidden = false;
+                return;
+            }
+            let html = headingHtml || '';
+            html += '<table class="table table-hover song-list-table"><colgroup><col class="col-num"><col class="col-title"><col class="col-duration"><col class="col-actions"></colgroup><thead><tr><th>#</th><th>歌曲</th><th>时长</th><th>操作</th></tr></thead><tbody>';
+            songs.forEach((song, index) => { html += songResultRow(song, index); });
+            html += '</tbody></table>';
+            contentDiv.innerHTML = html;
+            resultsDiv.hidden = false;
+            resultsDiv.scrollTop = 0;
+            if (typeof window.syncSongTitlePlayStates === 'function') window.syncSongTitlePlayStates();
+        }
+
+        function performSongSearch(query) {
+            fetch(`/api/search/?q=${encodeURIComponent(query)}`)
+                .then(response => {
+                    if (!response.ok) throw new Error('search failed');
+                    return response.json();
+                })
+                .then(data => renderSongResults(data.results, '没有找到相关歌曲'))
+                .catch(error => {
+                    console.error('Search error:', error);
+                    showSearchMessage('搜索失败');
+                });
+        }
+
+        function performAlbumSearch(query) {
+            fetch(`/api/search/albums/?q=${encodeURIComponent(query)}`)
+                .then(response => {
+                    if (!response.ok) throw new Error('search failed');
+                    return response.json();
+                })
+                .then(data => {
+                    const albums = data.results || [];
+                    if (!albums.length) {
+                        showSearchMessage('没有找到相关专辑');
+                        return;
+                    }
+                    let html = '<table class="table table-hover"><tbody>';
+                    albums.forEach(album => {
+                        html += `
+                            <tr>
+                                <td>
+                                    <a class="song-title-play" href="${escapeHtml(album.url)}">
+                                        <span class="song-main-copy">
+                                            <span class="song-play-label">${escapeHtml(album.name)}</span>
+                                            <span class="song-row-artist">${escapeHtml(album.artist_label || '')}${album.release_date ? ' · ' + escapeHtml(album.release_date) : ''}</span>
+                                        </span>
+                                    </a>
+                                </td>
+                            </tr>
+                        `;
+                    });
+                    html += '</tbody></table>';
+                    const resultsDiv = document.getElementById('searchResults');
+                    const contentDiv = document.getElementById('searchResultsContent');
+                    if (!resultsDiv || !contentDiv) return;
+                    contentDiv.innerHTML = html;
+                    resultsDiv.hidden = false;
+                    resultsDiv.scrollTop = 0;
+                })
+                .catch(error => {
+                    console.error('Album search error:', error);
+                    showSearchMessage('搜索失败');
+                });
+        }
+
+        function performArtistSearch(query) {
+            fetch(`/api/search/artists/?q=${encodeURIComponent(query)}`)
+                .then(response => {
+                    if (!response.ok) throw new Error('search failed');
+                    return response.json();
+                })
+                .then(data => {
+                    if (data.artists && data.artists.length === 1) {
+                        searchArtistSongs(data.artists[0]);
+                        return;
+                    }
+                    if (data.artists && data.artists.length > 0) {
+                        const html = data.artists.map(artist => `
+                            <button type="button" class="home-search-artist" data-artist="${encodeURIComponent(artist)}">
+                                <i class="bi bi-person"></i>
+                                <span>${escapeHtml(artist)}</span>
+                            </button>
+                        `).join('');
+                        const resultsDiv = document.getElementById('searchResults');
+                        const contentDiv = document.getElementById('searchResultsContent');
+                        if (!resultsDiv || !contentDiv) return;
+                        contentDiv.innerHTML = html;
+                        resultsDiv.hidden = false;
+                        resultsDiv.scrollTop = 0;
+                    } else {
+                        showSearchMessage('没有找到相关歌手');
+                    }
+                })
+                .catch(error => {
+                    console.error('Artist search error:', error);
+                    showSearchMessage('搜索失败');
+                });
+        }
+
+        function searchArtistSongs(artist) {
+            fetch(`/api/search/artist-songs/?artist=${encodeURIComponent(artist)}`)
+                .then(response => {
+                    if (!response.ok) throw new Error('search failed');
+                    return response.json();
+                })
+                .then(data => {
+                    const heading = `<p class="text-muted mb-2">${escapeHtml(artist)} 的歌曲 (${data.count || 0}首)</p>`;
+                    if (data.results && data.results.length > 0) {
+                        renderSongResults(data.results, `${escapeHtml(artist)} 暂无歌曲`, heading);
+                    } else {
+                        renderSongResults([], `${escapeHtml(artist)} 暂无歌曲`);
+                    }
+                })
+                .catch(error => {
+                    console.error('Artist songs search error:', error);
+                    showSearchMessage('搜索失败');
+                });
+        }
+
+        function closeSearchResults() {
+            const resultsDiv = document.getElementById('searchResults');
+            if (resultsDiv) resultsDiv.hidden = true;
+            syncSearchQuery('', '');
+        }
+
+        function performSearch(options = {}) {
+            const input = document.getElementById('searchInput');
+            const query = input ? input.value.trim() : '';
+            const mode = currentSearchMode();
+            if (!query) {
+                closeSearchResults();
+                showSearchHistory();
+                return;
+            }
+            if (options.save) rememberSearch(query, mode);
+            if (options.syncUrl) syncSearchQuery(query, mode);
+            if (mode === 'artist') performArtistSearch(query);
+            else if (mode === 'album') performAlbumSearch(query);
+            else performSongSearch(query);
+        }
+
+        function initSearchFromLocation() {
+            const params = new URLSearchParams(location.search);
+            const presetQuery = (params.get('q') || '').trim();
+            if (!presetQuery) return;
+            setSearchMode(params.get('mode') || 'song');
+            const input = document.getElementById('searchInput');
+            if (input) input.value = presetQuery;
+            performSearch();
+        }
+
+        function showPlaylistModal(songId) {
+            if (!songId) return;
+            const currentSongIdInput = document.getElementById('currentSongIdForPlaylist');
+            const playlistList = document.getElementById('playlistList');
+            const modalElement = document.getElementById('selectPlaylistModal');
+            if (!currentSongIdInput || !playlistList || !modalElement) return;
+            currentSongIdInput.value = songId;
+            playlistList.innerHTML = '<p class="text-muted text-center">加载中...</p>';
+            bootstrap.Modal.getOrCreateInstance(modalElement).show();
+            fetch('/api/playlists/list/', { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+                .then(async response => {
+                    const data = await response.json().catch(() => null);
+                    if (!response.ok) throw new Error((data && (data.error || data.detail)) || '加载歌单失败');
+                    return Array.isArray(data) ? data : [];
+                })
+                .then(playlists => {
+                    if (!playlists.length) {
+                        playlistList.innerHTML = '<p class="text-muted text-center">还没有歌单</p>';
+                        return;
+                    }
+                    playlistList.innerHTML = playlists.map(playlist => `
+                        <button type="button" class="home-search-artist" onclick="addSongToPlaylist(${playlist.id}, ${songId})">
+                            <i class="bi bi-plus-circle"></i>
+                            <span>${escapeHtml(playlist.name)}</span>
+                        </button>
+                    `).join('');
+                })
+                .catch(error => {
+                    playlistList.innerHTML = `<p class="text-muted text-center">${escapeHtml(error.message || '加载歌单失败')}</p>`;
+                });
+        }
+
+        function addSongToPlaylist(playlistId, songId) {
+            if (!songId) songId = document.getElementById('currentSongIdForPlaylist')?.value;
+            playlistId = parseInt(playlistId, 10);
+            songId = parseInt(songId, 10);
+            if (!playlistId || !songId) return;
+            const csrfToken = getCookie('csrftoken');
+            fetch(`/api/playlists/${playlistId}/add_song/`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                credentials: 'same-origin',
+                body: JSON.stringify({ song_id: songId })
+            })
+                .then(async response => {
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok) throw new Error(data.error || '添加失败');
+                    return data;
+                })
+                .then(() => {
+                    const modalElement = document.getElementById('selectPlaylistModal');
+                    if (modalElement) bootstrap.Modal.getInstance(modalElement)?.hide();
+                    if (typeof showSuccess === 'function') showSuccess('已添加到歌单');
+                })
+                .catch(error => {
+                    alert(error.message || '添加失败');
+                });
+        }
+
         function submitGlobalSearch(event) {
             if (event) event.preventDefault();
             const input = document.getElementById('searchInput');
             const query = input ? input.value.trim() : '';
-            const mode = document.querySelector('.home-search-mode.is-active')?.dataset.mode || 'song';
-            if (!query) return;
-            const onDiscover = isHomePath(window.location.pathname || '/');
-            if (onDiscover && typeof performSearch === 'function') {
-                performSearch({ save: true });
-                const url = new URL(location.href);
-                url.searchParams.set('q', query);
-                url.searchParams.set('mode', mode);
-                url.hash = 'home-search';
-                history.replaceState(history.state, '', url.href);
+            if (!query) {
+                closeSearchResults();
                 return;
             }
-            const target = `/?q=${encodeURIComponent(query)}&mode=${encodeURIComponent(mode)}#home-search`;
-            if (typeof navigateToUrl === 'function') navigateToUrl(target);
-            else location.href = target;
+            performSearch({ save: true, syncUrl: true });
         }
         window.submitGlobalSearch = submitGlobalSearch;
+        window.handleSearchInput = handleSearchInput;
+        window.showSearchHistory = showSearchHistory;
+        window.closeSearchResults = closeSearchResults;
+        window.performSearch = performSearch;
+        window.searchArtistSongs = searchArtistSongs;
+        window.showPlaylistModal = showPlaylistModal;
+        window.addSongToPlaylist = addSongToPlaylist;
 
         function setupSidebarNavActive() {
             syncSidebarNavActive();
@@ -5031,6 +5448,11 @@
                     if (document.getElementById('searchInput')?.value.trim()) submitGlobalSearch();
                 });
             });
+            document.getElementById('searchResults')?.addEventListener('click', function(event) {
+                const button = event.target.closest('.home-search-artist');
+                if (!button || !button.dataset.artist) return;
+                searchArtistSongs(decodeURIComponent(button.dataset.artist || ''));
+            });
             document.getElementById('searchHistory')?.addEventListener('click', function(event) {
                 const button = event.target.closest('button[data-q]');
                 if (!button) return;
@@ -5049,7 +5471,10 @@
             setupSoftNavigation();
             restoreTimerState();
             initPlayerVolume();
-            ensureFavoriteIdsLoaded().then(() => syncPlayerFavoriteButton());
+            ensureFavoriteIdsLoaded().then(() => {
+                syncPlayerFavoriteButton();
+                initSearchFromLocation();
+            });
             
             const hasSavedState = localStorage.getItem('playerState');
             

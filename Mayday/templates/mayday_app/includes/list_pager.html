@@ -1,7 +1,7 @@
 <nav aria-label="{{ aria_label }}" class="mt-4">
     <div class="list-pager">
         {% if page_obj.has_previous %}
-        <a class="list-pager-btn" href="?{{ page_param }}={{ page_obj.previous_page_number }}{% if other_page > 1 %}&{{ other_param }}={{ other_page }}{% endif %}" aria-label="上一页" title="上一页">
+        <a class="list-pager-btn" href="{{ page_path }}?{{ page_param }}={{ page_obj.previous_page_number }}{% if other_page > 1 %}&{{ other_param }}={{ other_page }}{% endif %}{% if hash_anchor %}#{{ hash_anchor }}{% endif %}" aria-label="上一页" title="上一页">
             <i class="bi bi-chevron-left" aria-hidden="true"></i>
         </a>
         {% else %}
@@ -13,7 +13,7 @@
         <span class="list-pager-status" aria-current="page">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
 
         {% if page_obj.has_next %}
-        <a class="list-pager-btn" href="?{{ page_param }}={{ page_obj.next_page_number }}{% if other_page > 1 %}&{{ other_param }}={{ other_page }}{% endif %}" aria-label="下一页" title="下一页">
+        <a class="list-pager-btn" href="{{ page_path }}?{{ page_param }}={{ page_obj.next_page_number }}{% if other_page > 1 %}&{{ other_param }}={{ other_page }}{% endif %}{% if hash_anchor %}#{{ hash_anchor }}{% endif %}" aria-label="下一页" title="下一页">
             <i class="bi bi-chevron-right" aria-hidden="true"></i>
         </a>
         {% else %}
@@ -22,7 +22,7 @@
         </span>
         {% endif %}
 
-        <form class="list-pager-jump" onsubmit="return jumpToPagedList(event, '{{ page_param }}', {{ page_obj.paginator.num_pages }}, {{ other_page }}, '{{ hash_anchor }}');">
+        <form class="list-pager-jump" data-path="{{ page_path }}" onsubmit="return jumpToPagedList(event, '{{ page_param }}', {{ page_obj.paginator.num_pages }}, '{{ hash_anchor }}');">
             <label for="{{ input_id }}" class="visually-hidden">页码</label>
             <input id="{{ input_id }}" class="list-pager-input" type="number" inputmode="numeric" min="1" max="{{ page_obj.paginator.num_pages }}" value="{{ page_obj.number }}" aria-label="页码" required>
             <button type="submit" class="list-pager-go">跳转</button>

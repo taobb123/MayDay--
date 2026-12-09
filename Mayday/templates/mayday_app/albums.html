@@ -104,22 +104,7 @@
     {% endif %}
 
     {% if albums.has_other_pages %}
-    {% include "mayday_app/includes/list_pager.html" with page_obj=albums page_param="album_page" other_page=0 input_id="albumPageJump" hash_anchor="albums" aria_label="专辑分页" %}
+    {% include "mayday_app/includes/list_pager.html" with page_obj=albums page_param="album_page" page_path="/albums/" other_page=0 input_id="albumPageJump" hash_anchor="albums" aria_label="专辑分页" %}
     {% endif %}
 </div>
-<script>
-function jumpToPagedList(event, pageParam, totalPages) {
-    event.preventDefault();
-    const form = event.target;
-    const input = form.querySelector('.list-pager-input');
-    let page = parseInt(input && input.value, 10);
-    if (Number.isNaN(page) || page < 1) page = 1;
-    if (page > totalPages) page = totalPages;
-    const url = `{% url 'albums' %}?${pageParam}=${page}`;
-    if (typeof window.navigateToUrl === 'function') window.navigateToUrl(url);
-    else window.location.href = url;
-    return false;
-}
-window.jumpToPagedList = jumpToPagedList;
-</script>
 {% endblock %}
