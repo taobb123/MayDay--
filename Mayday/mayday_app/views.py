@@ -346,6 +346,19 @@ def random_playlist_view(request):
     return render(request, 'mayday_app/random_playlist.html', context)
 
 
+def song_cover_api(request, song_id):
+    """当前歌曲所属专辑的封面地址，供播放器提取主色。"""
+    song = get_object_or_404(Song.objects.select_related('album'), pk=song_id)
+    cover = ''
+    album = song.album
+    if album and album.cover_image:
+        try:
+            cover = album.cover_image.url
+        except ValueError:
+            cover = ''
+    return JsonResponse({'cover': cover})
+
+
 def play_song(request, song_id):
     """播放歌曲文件视图"""
     from django.http import HttpResponse, JsonResponse

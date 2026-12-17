@@ -31,12 +31,14 @@ class GuestSessionMiddleware:
         if is_admin_session_user(request.user):
             # 管理员已登录后台：前台仍用本机账号，但不 login() 以免踢出后台
             attach_product_user(request, product_user)
-            return self.get_response(request)
-
-        current = getattr(request, 'user', None)
-        if (
-            not getattr(current, 'is_authenticated', False)
-            or getattr(current, 'pk', None) != product_user.pk
-        ):
-            login(request, product_user, backend=AUTH_BACKEND)
-        return self.get_response(request)
+            response = self.get_response(request)
+        else:
+            current = getattr(request, 'user', None)
+            if (
+                not getattr(current, 'is_authenticated', False)
+                or getattr(current, 'pk', None) != product_user.pk
+            ):
+                login(request, product_user, backend=AUTH_BACKEND)
+            response = self.get_response(request)
+        response['Cache-Control'] = 'no-store'
+        return response

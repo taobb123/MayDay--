@@ -27,6 +27,7 @@ urlpatterns = [
     path('api/favorites/toggle/', views.favorite_toggle_api, name='favorite_toggle_api'),
     
     # API路由（DRF ViewSet，放在后面避免冲突）
+    path('api/songs/<int:song_id>/cover/', views.song_cover_api, name='song_cover_api'),
     path('api/', include(router.urls)),
     path('api/scan/', views.ScanView.as_view(), name='scan'),
     path('api/search/', views.SearchView.as_view(), name='search'),

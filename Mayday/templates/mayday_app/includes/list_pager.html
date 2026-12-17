@@ -1,4 +1,4 @@
-<nav aria-label="{{ aria_label }}" class="mt-4">
+<nav aria-label="{{ aria_label }}" class="list-pager-nav">
     <div class="list-pager">
         {% if page_obj.has_previous %}
         <a class="list-pager-btn" href="{{ page_path }}?{{ page_param }}={{ page_obj.previous_page_number }}{% if other_page > 1 %}&{{ other_param }}={{ other_page }}{% endif %}{% if hash_anchor %}#{{ hash_anchor }}{% endif %}" aria-label="上一页" title="上一页">

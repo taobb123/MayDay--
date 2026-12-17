@@ -7,30 +7,32 @@
 
 {% block content %}
 <div class="container-fluid">
-    <div class="row mb-4">
-        <div class="col-md-4">
+    <div class="album-hero{% if album.description %} album-hero--clamp{% endif %}">
+        <div class="album-hero-media">
             {% if album.cover_image %}
-            <img src="{{ album.cover_image.url }}" alt="{{ album.name }}" class="album-hero-cover">
+            <img src="{{ album.cover_image.url }}" alt="{{ album.name }}" class="album-hero-cover" width="240" height="240">
             {% else %}
             <div class="album-hero-cover album-hero-fallback" aria-hidden="true">
                 <i class="bi bi-vinyl"></i>
             </div>
             {% endif %}
         </div>
-        <div class="col-md-8">
-            <h1>{{ album.name }}</h1>
+        <div class="album-hero-copy">
+            <h1 class="display-title">{{ album.name }}</h1>
             {% if album.artist %}
-            <p class="text-muted">{{ album.artist }}</p>
+            <p class="album-hero-meta">{{ album.artist }}</p>
             {% endif %}
             {% if album.release_date %}
-            <p class="text-muted">
+            <p class="album-hero-meta">
                 <i class="bi bi-calendar3"></i> 发行日期：{{ album.release_date|date:"Y年m月d日" }}
             </p>
             {% endif %}
             {% if album.description %}
-            <div class="album-description">
-                <h5>专辑介绍</h5>
-                {{ album.description|linebreaks }}
+            <div class="album-description" id="albumDescription">
+                <div class="album-description-body">
+                    {{ album.description|linebreaks }}
+                </div>
+                <button type="button" class="album-description-more" hidden aria-expanded="false">更多</button>
             </div>
             {% endif %}
         </div>
@@ -425,6 +427,118 @@ function escapeHtml(text) {
     div.textContent = text;
     return div.innerHTML;
 }
+
+(function initAlbumDescription() {
+    const hero = document.querySelector('.album-hero');
+    const copy = hero && hero.querySelector('.album-hero-copy');
+    const cover = hero && hero.querySelector('.album-hero-cover');
+    const box = document.getElementById('albumDescription');
+    if (!hero || !copy || !cover || !box) return;
+    const body = box.querySelector('.album-description-body');
+    const more = box.querySelector('.album-description-more');
+    if (!body || !more) return;
+
+    const LINE = 24;
+    let fitting = false;
+
+    function isStacked() {
+        return getComputedStyle(hero).gridTemplateColumns.trim().split(/\s+/).length < 2;
+    }
+
+    function release() {
+        hero.classList.remove('album-hero--clamp', 'album-hero--stacked');
+        copy.classList.remove('is-open');
+        copy.style.height = '';
+        body.style.maxHeight = '';
+        body.style.lineHeight = '';
+    }
+
+    function showMore(label, expanded) {
+        more.hidden = false;
+        more.textContent = label;
+        more.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    }
+
+    function clampLines(space) {
+        const lines = Math.max(1, Math.floor(space / LINE));
+        const extra = Math.max(0, space - lines * LINE);
+        const lineHeight = LINE + extra / lines;
+        body.style.lineHeight = lineHeight + 'px';
+        body.style.maxHeight = (lines * lineHeight) + 'px';
+    }
+
+    function fit() {
+        if (fitting) return;
+        fitting = true;
+        try {
+            const expanded = box.classList.contains('is-expanded');
+            release();
+            body.style.lineHeight = LINE + 'px';
+            if (expanded) {
+                copy.classList.add('is-open');
+                showMore('收起', true);
+                return;
+            }
+
+            const coverH = cover.getBoundingClientRect().height;
+            if (coverH < 8) return;
+
+            if (isStacked()) {
+                hero.classList.add('album-hero--stacked');
+                if (body.scrollHeight <= coverH - LINE + 1) {
+                    more.hidden = true;
+                    return;
+                }
+                hero.classList.add('album-hero--clamp');
+                clampLines(coverH - LINE);
+                showMore('更多', false);
+                return;
+            }
+
+            if (copy.scrollHeight <= coverH + 1) {
+                more.hidden = true;
+                return;
+            }
+
+            hero.classList.add('album-hero--clamp');
+            copy.style.height = coverH + 'px';
+            const textSpace = coverH - (body.getBoundingClientRect().top - copy.getBoundingClientRect().top) - LINE;
+            if (textSpace < LINE) {
+                body.style.maxHeight = '0px';
+            } else {
+                clampLines(textSpace);
+            }
+            showMore('更多', false);
+        } finally {
+            fitting = false;
+        }
+    }
+
+    more.addEventListener('click', function () {
+        box.classList.toggle('is-expanded');
+        fit();
+    });
+
+    fit();
+    if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(fit);
+    }
+    if (window.__albumDescObserver) {
+        window.__albumDescObserver.disconnect();
+    }
+    const parent = hero.parentElement;
+    if (parent && typeof ResizeObserver === 'function') {
+        let lastWidth = parent.getBoundingClientRect().width;
+        const observer = new ResizeObserver(function (entries) {
+            const width = entries[0].contentRect.width;
+            if (Math.abs(width - lastWidth) < 1) return;
+            lastWidth = width;
+            fit();
+        });
+        observer.observe(parent);
+        window.__albumDescObserver = observer;
+    }
+})();
 
 function getCookie(name) {
     let cookieValue = null;
