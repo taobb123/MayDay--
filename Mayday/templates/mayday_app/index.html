@@ -252,6 +252,7 @@
 <div class="container-fluid" data-user-authenticated="{% if user.is_authenticated %}true{% else %}false{% endif %}">
 <script>
 window.favoritedSongIds = new Set([{% for id in favorited_ids %}{{ id }}{% if not forloop.last %},{% endif %}{% endfor %}]);
+window._favoriteIdsLoaded = true;
 </script>
     <div class="mb-4">
         <div class="home-toolbar">

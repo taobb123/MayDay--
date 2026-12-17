@@ -27,6 +27,7 @@ from .serializers import (
     QuoteSerializer, ImageSerializer,
     PlaylistSerializer, PlaylistSongSerializer
 )
+from .lyrics import choose_lyric_file
 from .scanner import MusicScannerProxy, MusicScanner, artist_identity_key
 from .messaging import message_queue
 from .pagination import AlbumPagination, SongPagination
@@ -104,7 +105,6 @@ class SongViewSet(viewsets.ModelViewSet):
         """从文件夹读取歌词文件"""
         from django.conf import settings
         from pathlib import Path
-        import re
         
         song = self.get_object()
         lyrics_dir = Path(getattr(settings, 'LYRICS_DIRECTORY', r'C:\Lyrics'))
@@ -115,47 +115,22 @@ class SongViewSet(viewsets.ModelViewSet):
                 'lyrics': None
             }, status=status.HTTP_404_NOT_FOUND)
         
-        # 支持的歌词文件格式
-        lyric_extensions = ['.txt', '.lrc', '.lyric', '.lyrics']
-        
-        # 规范化歌曲标题用于匹配
-        def normalize_text(text):
-            # 去除空格、标点符号，转换为小写
-            return re.sub(r'[^\w]', '', text.lower())
-        
-        song_title_normalized = normalize_text(song.title)
-        
-        # 查找匹配的歌词文件
+        lyric_file = choose_lyric_file(lyrics_dir.rglob('*'), song.title, song.artist)
         lyrics_content = None
         matched_file = None
-        
-        # 遍历歌词目录中的所有文件
-        for lyric_file in lyrics_dir.rglob('*'):
-            if lyric_file.is_file() and lyric_file.suffix.lower() in lyric_extensions:
-                # 规范化文件名（不含扩展名）
-                filename_normalized = normalize_text(lyric_file.stem)
-                
-                # 尝试匹配
-                if (song_title_normalized == filename_normalized or
-                    song_title_normalized in filename_normalized or
-                    filename_normalized in song_title_normalized):
-                    # 读取文件内容
-                    try:
-                        # 尝试多种编码
-                        encodings = ['utf-8', 'gbk', 'gb2312', 'big5', 'latin-1']
-                        for encoding in encodings:
-                            try:
-                                with open(lyric_file, 'r', encoding=encoding) as f:
-                                    lyrics_content = f.read().strip()
-                                    matched_file = str(lyric_file)
-                                    break
-                            except UnicodeDecodeError:
-                                continue
-                        
-                        if lyrics_content:
-                            break
-                    except Exception as e:
-                        continue
+        if lyric_file is not None:
+            encodings = ['utf-8', 'gbk', 'gb2312', 'big5', 'latin-1']
+            for encoding in encodings:
+                try:
+                    with open(lyric_file, 'r', encoding=encoding) as handle:
+                        lyrics_content = handle.read().strip()
+                        matched_file = str(lyric_file)
+                        break
+                except UnicodeDecodeError:
+                    continue
+                except OSError:
+                    lyrics_content = None
+                    break
         
         if lyrics_content:
             return Response({

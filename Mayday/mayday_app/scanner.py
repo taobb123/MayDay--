@@ -18,6 +18,7 @@ from mutagen import File as MutagenFile
 from mutagen.id3 import ID3NoHeaderError
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Count
 from .interfaces import MusicScannerInterface
 from .models import Song, Album
 
@@ -29,6 +30,34 @@ _YEAR_PREFIX_RE = re.compile(
     r'^(?P<year>(?:19|20)\d{2})\s*[-–—._]\s*(?P<title>.+)$'
 )
 _EDITION_FOLDERS = {'台版', '引进版', '港版', '日版', '韩版', '明日版', '末日版'}
+_CJK_RE = re.compile(r'[\u4e00-\u9fff]')
+
+
+def _has_cjk(text: Optional[str]) -> bool:
+    return bool(text and _CJK_RE.search(text))
+
+
+def repair_mojibake(text: Optional[str]) -> Optional[str]:
+    """把被当成 Latin-1 的 GBK/Big5 标签还原成中文。已有汉字的文本保持原样。"""
+    if not text or _has_cjk(text):
+        return text
+    raw = None
+    for codec in ('latin-1', 'cp1252'):
+        try:
+            raw = text.encode(codec)
+            break
+        except UnicodeEncodeError:
+            continue
+    if raw is None:
+        return text
+    for codec in ('gb18030', 'big5'):
+        try:
+            repaired = raw.decode(codec)
+        except UnicodeDecodeError:
+            continue
+        if _has_cjk(repaired):
+            return repaired
+    return text
 
 
 def artist_identity_key(artist: str) -> str:
@@ -361,6 +390,7 @@ class MusicScanner(MusicScannerInterface):
                             songs.append(song)
                 except Exception as e:
                     print(f"Error processing {file_path}: {e}")
+            self._drop_missing_songs(path, {song.pk for song in songs})
         finally:
             self._scan_root = None
             self._library_mode = False
@@ -394,13 +424,17 @@ class MusicScanner(MusicScannerInterface):
                 or self._get_tag(audio_file, 'ALBUM')
                 or self._get_tag(audio_file, 'album')
             )
+            stem = Path(file_path).stem
+            title = (
+                self._get_tag(audio_file, 'TIT2')
+                or self._get_tag(audio_file, 'TITLE')
+                or self._get_tag(audio_file, 'title')
+                or stem
+            )
+            if _has_cjk(stem) and not _has_cjk(title):
+                title = stem
             metadata = {
-                'title': (
-                    self._get_tag(audio_file, 'TIT2')
-                    or self._get_tag(audio_file, 'TITLE')
-                    or self._get_tag(audio_file, 'title')
-                    or Path(file_path).stem
-                ),
+                'title': title,
                 'artist': (tag_artist or '').strip() or None,
                 'album': (tag_album or '').strip() or None,
                 'track_number': self._get_tag(audio_file, 'TRCK') or self._get_tag(audio_file, 'TRACKNUMBER'),
@@ -448,7 +482,7 @@ class MusicScanner(MusicScannerInterface):
         try:
             if tag_name in audio_file:
                 value = audio_file[tag_name][0]
-                return str(value) if value else None
+                return repair_mojibake(str(value)) if value else None
         except (KeyError, IndexError, AttributeError):
             pass
         return None
@@ -522,6 +556,34 @@ class MusicScanner(MusicScannerInterface):
         except Exception as e:
             print(f"Error creating song record: {e}")
             return None
+
+    def _drop_missing_songs(self, root: Path, seen_ids: set) -> None:
+        """扫描范围内文件已不在磁盘上的歌曲，从专辑里去掉。"""
+        try:
+            root_key = os.path.normcase(str(root.resolve()))
+        except (OSError, RuntimeError):
+            root_key = os.path.normcase(str(root))
+        prefix = root_key if root_key.endswith(os.sep) else root_key + os.sep
+        stale_ids = []
+        album_ids = set()
+        for song in Song.objects.exclude(original_path='').only('id', 'original_path', 'album_id'):
+            if song.pk in seen_ids:
+                continue
+            stored = os.path.normcase(os.path.abspath(song.original_path))
+            if stored != root_key and not stored.startswith(prefix):
+                continue
+            if os.path.isfile(song.original_path):
+                continue
+            stale_ids.append(song.pk)
+            if song.album_id:
+                album_ids.add(song.album_id)
+        if not stale_ids:
+            return
+        Song.objects.filter(pk__in=stale_ids).delete()
+        if album_ids:
+            Album.objects.filter(pk__in=album_ids).annotate(
+                song_count=Count('songs'),
+            ).filter(song_count=0).delete()
 
 
 class MusicScannerProxy:

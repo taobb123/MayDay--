@@ -5,70 +5,17 @@
 import os
 import django
 from pathlib import Path
-import re
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'mayday_project.settings')
 django.setup()
 
+from mayday_app.lyrics import choose_song_for_lyric
 from mayday_app.models import Song
 
 
-def normalize_text(text):
-    """规范化文本，用于匹配"""
-    # 去除空格、标点符号，转换为小写
-    text = re.sub(r'[^\w]', '', text.lower())
-    return text
-
-
 def match_lyric_file_to_song(lyric_filename, songs):
-    """
-    匹配歌词文件到歌曲
-    
-    Args:
-        lyric_filename: 歌词文件名（不含扩展名）
-        songs: 歌曲查询集
-    
-    Returns:
-        匹配的歌曲对象，如果没有匹配则返回None
-    """
-    # 规范化歌词文件名
-    normalized_lyric = normalize_text(lyric_filename)
-    
-    best_match = None
-    best_score = 0
-    
-    for song in songs:
-        # 规范化歌曲标题
-        normalized_title = normalize_text(song.title)
-        
-        # 计算匹配分数
-        score = 0
-        
-        # 精确匹配
-        if normalized_lyric == normalized_title:
-            score = 100
-        # 歌词文件名包含歌曲标题
-        elif normalized_title in normalized_lyric:
-            score = 80 + len(normalized_title) / len(normalized_lyric) * 20
-        # 歌曲标题包含歌词文件名
-        elif normalized_lyric in normalized_title:
-            score = 60 + len(normalized_lyric) / len(normalized_title) * 20
-        # 部分匹配（至少50%字符相同）
-        else:
-            common_chars = set(normalized_lyric) & set(normalized_title)
-            if common_chars:
-                similarity = len(common_chars) / max(len(set(normalized_lyric)), len(set(normalized_title)))
-                if similarity > 0.5:
-                    score = similarity * 50
-        
-        if score > best_score:
-            best_score = score
-            best_match = song
-    
-    # 只返回匹配度较高的结果（阈值60）
-    if best_score >= 60:
-        return best_match
-    return None
+    """按原来的歌名包含关系匹配。同名多版本时优先配给版本一致的那一首。"""
+    return choose_song_for_lyric(lyric_filename, songs)
 
 
 def read_lyric_file(file_path):

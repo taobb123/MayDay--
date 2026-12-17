@@ -6,10 +6,9 @@
 
 {% block content %}
 <div class="favorites-panel">
-    <p class="text-muted mb-3">共 {{ favorites|length }} 首收藏</p>
+    <p class="text-muted mb-3" data-favorites-count>共 {{ favorites|length }} 首收藏</p>
 
-    {% if favorites %}
-    <div class="table-responsive">
+    <div class="table-responsive" data-favorites-table {% if not favorites %}hidden style="display:none"{% endif %}>
         <table class="table table-hover align-middle song-list-table">
             <thead>
                 <tr>
@@ -65,12 +64,12 @@
             </tbody>
         </table>
     </div>
-    {% else %}
-    <p class="text-muted">还没有收藏。去首页点♡ 收藏喜欢的歌吧。</p>
-    <a href="{% url 'index' %}" class="btn btn-outline-primary btn-sm btn-icon" title="去首页" aria-label="去首页">
-        <i class="bi bi-house"></i>
-    </a>
-    {% endif %}
+    <div data-favorites-empty {% if favorites %}hidden style="display:none"{% endif %}>
+        <p class="text-muted">还没有收藏。去首页点♡ 收藏喜欢的歌吧。</p>
+        <a href="{% url 'index' %}" class="btn btn-outline-primary btn-sm btn-icon" title="去首页" aria-label="去首页">
+            <i class="bi bi-house"></i>
+        </a>
+    </div>
 </div>
 
 {% endblock %}
