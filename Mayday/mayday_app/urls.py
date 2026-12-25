@@ -53,6 +53,7 @@ urlpatterns = [
     path('membership/success/', views.membership_success_view, name='membership_success'),
     path('favorites/', views.favorites_view, name='favorites'),
     path('albums/', views.albums_view, name='albums'),
+    path('albums/<str:artist>/', views.artist_albums_view, name='artist_albums'),
     path('history/', views.history_view, name='history'),
     
     # 页面路由

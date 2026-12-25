@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 class Album(models.Model):
     """专辑模型 - 实现AlbumInterface"""
     name = models.CharField(max_length=200, verbose_name='专辑名称')
+    archive_author = models.CharField(max_length=100, blank=True, default='', verbose_name='归档作者')
     artist = models.CharField(max_length=100, blank=True, default='', verbose_name='歌手')
     artist_pinyin = models.CharField(max_length=255, blank=True, default='', verbose_name='歌手拼音')
     artist_initial = models.CharField(max_length=1, blank=True, default='', verbose_name='歌手首字母')
@@ -40,7 +41,8 @@ class Album(models.Model):
         return self.name
 
     def save(self, *args, **kwargs):
-        """保存时同步歌手拼音，保证按歌手归并专辑"""
+        """保存时同步歌手拼音，归档作者与歌手保持一致。"""
+        self.archive_author = (self.artist or '').strip()[:100]
         if self.artist:
             try:
                 from pypinyin import lazy_pinyin, Style

@@ -2,7 +2,7 @@
 {% load mayday_tags %}
 
 {% block location_attrs %}data-lock="detail"{% endblock %}
-{% block location_parent %}<a class="app-location-parent" href="{% url 'albums' %}">专辑</a>{% endblock %}
+{% block location_parent %}<a class="app-location-parent" href="{% url 'artist_albums' artist=album.artist_label %}">{{ album.artist_label }}</a>{% endblock %}
 {% block page_heading %}{{ album.name }}{% endblock %}
 
 {% block content %}

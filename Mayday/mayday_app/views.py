@@ -229,11 +229,6 @@ def _album_artist_label(album):
     return f'{artist_names[0]} 等'
 
 
-def _label_album_artists(albums):
-    for album in albums:
-        album.artist_label = _album_artist_label(album)
-
-
 def _random_sammi_cover():
     folder = Path(settings.BASE_DIR) / 'static' / 'vendor' / 'sammi'
     if not folder.is_dir():
@@ -282,25 +277,55 @@ def index(request):
     return render(request, 'mayday_app/index.html', context)
 
 
-def albums_view(request):
-    """专辑列表页。"""
-    albums_queryset = Album.objects.all().order_by('-release_date').prefetch_related('songs')
-    albums_paginator = Paginator(albums_queryset, AlbumPagination.page_size)
-    album_page = request.GET.get('album_page', 1)
+def _albums_by_artist_label():
+    """按歌手名归专辑。名字用专辑上的歌手，没有时再从歌曲归纳。"""
+    grouped = {}
+    albums = Album.objects.all().prefetch_related('songs').order_by('-release_date', 'name')
+    for album in albums:
+        label = _album_artist_label(album)
+        album.artist_label = label
+        grouped.setdefault(label, []).append(album)
+    return grouped
+
+
+def _page_from_request(request, items, page_size, param):
+    paginator = Paginator(items, page_size)
+    page_number = request.GET.get(param, 1)
     try:
-        albums = albums_paginator.page(album_page)
+        return paginator.page(page_number)
     except PageNotAnInteger:
-        albums = albums_paginator.page(1)
+        return paginator.page(1)
     except EmptyPage:
-        albums = albums_paginator.page(albums_paginator.num_pages)
-    _label_album_artists(albums)
-    return render(request, 'mayday_app/albums.html', {'albums': albums})
+        return paginator.page(paginator.num_pages)
+
+
+def albums_view(request):
+    """专辑页先列出歌手。"""
+    grouped = _albums_by_artist_label()
+    singers = [
+        {'name': name, 'count': len(items)}
+        for name, items in sorted(grouped.items(), key=lambda item: item[0])
+    ]
+    return render(request, 'mayday_app/albums.html', {'singers': singers})
+
+
+def artist_albums_view(request, artist):
+    """某个歌手的专辑列表。"""
+    albums = _albums_by_artist_label().get(artist)
+    if albums is None:
+        raise Http404
+    return render(request, 'mayday_app/albums.html', {
+        'singer': artist,
+        'albums': _page_from_request(request, albums, AlbumPagination.page_size, 'album_page'),
+        'artist_path': reverse('artist_albums', kwargs={'artist': artist}),
+    })
 
 
 def album_detail(request, album_id):
     """专辑详情页"""
     album = Album.objects.get(id=album_id)
     songs = album.songs.all()
+    album.artist_label = (album.artist or '').strip() or _album_artist_label(album)
     
     context = {
         'album': album,

@@ -109,11 +109,11 @@ MEDIA_ROOT = BASE_DIR / 'media'
 # Default primary key field type
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# Music directory path
-MUSIC_DIRECTORY = r'D:\Music'
+# Music directory path（可用 .env 覆盖，换机器时改这一项即可）
+MUSIC_DIRECTORY = os.getenv('MUSIC_DIRECTORY', r'F:\Music')
 
 # Lyrics directory path
-LYRICS_DIRECTORY = r'C:\Lyrics'
+LYRICS_DIRECTORY = os.getenv('LYRICS_DIRECTORY', r'C:\Lyrics')
 
 # Kafka settings
 KAFKA_BOOTSTRAP_SERVERS = ['localhost:9092']

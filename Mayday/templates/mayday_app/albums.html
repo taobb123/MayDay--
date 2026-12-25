@@ -1,7 +1,8 @@
 {% extends 'mayday_app/base.html' %}
 
-{% block title %}专辑 - Mayday{% endblock %}
-{% block page_heading %}专辑{% endblock %}
+{% block title %}{% if singer %}{{ singer }} - 专辑{% else %}专辑{% endif %} - Mayday{% endblock %}
+{% block location_parent %}{% if singer %}<a class="app-location-parent" href="{% url 'albums' %}">专辑</a>{% endif %}{% endblock %}
+{% block page_heading %}{% if singer %}{{ singer }}{% else %}专辑{% endif %}{% endblock %}
 
 {% block extra_css %}
     nav[aria-label="专辑分页"] {
@@ -78,33 +79,45 @@
 
 {% block content %}
 <div class="container-fluid" id="albums">
-    {% if albums.object_list %}
-    <div class="album-grid">
-        {% for album in albums %}
-        <a href="{% url 'album_detail' album.id %}" class="album-card">
-            {% if album.cover_image %}
-            <img src="{{ album.cover_image.url }}" alt="{{ album.name }}" class="album-cover">
-            {% else %}
-            <div class="album-cover album-cover-fallback" aria-hidden="true">
-                <i class="bi bi-music-note-beamed"></i>
-            </div>
-            {% endif %}
-            <div class="album-info">
-                <h3 class="album-name" title="{{ album.name }}">{{ album.name }}</h3>
-                <p class="album-meta">{{ album.artist_label }}</p>
-                {% if album.release_date %}
-                <p class="album-meta">{{ album.release_date|date:"Y-m-d" }}</p>
+    {% if singer %}
+        {% if albums.object_list %}
+        <div class="album-grid">
+            {% for album in albums %}
+            <a href="{% url 'album_detail' album.id %}" class="album-card">
+                {% if album.cover_image %}
+                <img src="{{ album.cover_image.url }}" alt="{{ album.name }}" class="album-cover">
+                {% else %}
+                <div class="album-cover album-cover-fallback" aria-hidden="true">
+                    <i class="bi bi-music-note-beamed"></i>
+                </div>
                 {% endif %}
-            </div>
+                <div class="album-info">
+                    <h3 class="album-name" title="{{ album.name }}">{{ album.name }}</h3>
+                    <p class="album-meta">{{ album.artist_label }}</p>
+                    {% if album.release_date %}
+                    <p class="album-meta">{{ album.release_date|date:"Y-m-d" }}</p>
+                    {% endif %}
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-muted">暂无专辑</p>
+        {% endif %}
+        {% if albums.has_other_pages %}
+        {% include "mayday_app/includes/list_pager.html" with page_obj=albums page_param="album_page" page_path=artist_path other_page=0 input_id="albumPageJump" hash_anchor="albums" aria_label="专辑分页" %}
+        {% endif %}
+    {% elif singers %}
+    <div class="artist-list">
+        {% for singer in singers %}
+        <a class="artist-row" href="{% url 'artist_albums' artist=singer.name %}">
+            <span class="artist-row-name">{{ singer.name }}</span>
+            <span class="artist-row-count">{{ singer.count }} 张专辑</span>
         </a>
         {% endfor %}
     </div>
     {% else %}
     <p class="text-muted">暂无专辑，请先扫描音乐文件</p>
-    {% endif %}
-
-    {% if albums.has_other_pages %}
-    {% include "mayday_app/includes/list_pager.html" with page_obj=albums page_param="album_page" page_path="/albums/" other_page=0 input_id="albumPageJump" hash_anchor="albums" aria_label="专辑分页" %}
     {% endif %}
 </div>
 {% endblock %}

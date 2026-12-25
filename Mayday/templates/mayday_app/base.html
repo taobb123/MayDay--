@@ -316,7 +316,6 @@
         }
         
         .app-content,
-        .app-sidebar,
         .queue-panel-list,
         .lyrics-container {
             scrollbar-color: #6b6560 transparent;
@@ -393,6 +392,19 @@
             min-height: 0;
         }
         
+        .app-sidebar,
+        .app-sidebar-scroll {
+            scrollbar-width: none;
+            scrollbar-color: transparent transparent;
+        }
+
+        .app-sidebar::-webkit-scrollbar,
+        .app-sidebar-scroll::-webkit-scrollbar {
+            width: 0;
+            height: 0;
+            display: none;
+        }
+
         .app-sidebar-scroll {
             height: 100%;
             max-height: 100%;
@@ -400,36 +412,7 @@
             overflow-y: auto;
             overscroll-behavior: contain;
             padding: 0;
-            scrollbar-width: none;
-            scrollbar-color: transparent transparent;
             -webkit-overflow-scrolling: touch;
-        }
-
-        .app-sidebar-scroll:hover {
-            scrollbar-width: thin;
-            scrollbar-color: #6b6560 transparent;
-        }
-        
-        .app-sidebar-scroll::-webkit-scrollbar {
-            width: 0;
-        }
-
-        .app-sidebar-scroll:hover::-webkit-scrollbar {
-            width: 6px;
-        }
-        
-        .app-sidebar-scroll::-webkit-scrollbar-track {
-            background: transparent;
-        }
-        
-        .app-sidebar-scroll::-webkit-scrollbar-thumb {
-            background: #6b6560;
-            border-radius: 999px;
-            border: none;
-        }
-        
-        .app-sidebar-scroll::-webkit-scrollbar-thumb:hover {
-            background: #7d766f;
         }
         
         .app-sidebar-inner {
@@ -1063,6 +1046,7 @@
             max-width: 100%;
             margin: 0 auto;
             padding: var(--space-1) var(--space-3);
+            overflow: visible;
             transform: none;
             text-shadow: none;
             letter-spacing: 0.02em;
@@ -1073,13 +1057,16 @@
             content: "";
             position: absolute;
             z-index: -1;
-            inset: 0;
+            top: -12px;
+            right: -48px;
+            bottom: -12px;
+            left: -48px;
             pointer-events: none;
             background: color-mix(in srgb, var(--bg-surface) 82%, transparent);
             backdrop-filter: blur(18px) saturate(1.3);
             -webkit-backdrop-filter: blur(18px) saturate(1.3);
-            -webkit-mask-image: radial-gradient(ellipse 100% 85% at 50% 50%, #000 0%, #000 58%, transparent 100%);
-            mask-image: radial-gradient(ellipse 100% 85% at 50% 50%, #000 0%, #000 58%, transparent 100%);
+            -webkit-mask-image: radial-gradient(ellipse 100% 85% at 50% 50%, #000 0%, #000 100%, transparent 100%);
+            mask-image: radial-gradient(ellipse 100% 85% at 50% 50%, #000 0%, #000 100%, transparent 100%);
         }
         
         .lyrics-mini-line.lyric-enter {
@@ -2161,11 +2148,41 @@
             }
         }
         
+        .artist-list {
+            display: flex;
+            flex-direction: column;
+        }
+        .artist-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: var(--space-2);
+            padding: var(--space-2);
+            border-radius: var(--radius-control);
+            color: var(--text-primary);
+            text-decoration: none;
+            background: transparent;
+        }
+        .artist-row:hover {
+            background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+        }
+        .artist-row-name {
+            font-size: 13px;
+            font-weight: 500;
+            line-height: 1.4;
+            color: var(--text-primary);
+        }
+        .artist-row-count {
+            flex-shrink: 0;
+            font-size: 13px;
+            line-height: 1.4;
+            color: var(--text-secondary);
+        }
         .album-grid {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
             gap: 24px 16px;
-            margin: 8px 0 0;
+            margin: 0;
         }
         
         .album-card {
@@ -2496,6 +2513,17 @@
         }
         .table:has(.song-title-play):not(:has(thead)) > tbody > tr:first-child > td {
             padding-top: var(--space-3);
+        }
+        /* 专辑列表：第一首和歌名离上边框只留一小段，列表本身不再被撑高 */
+        .album-song-list {
+            margin-top: calc(1rem + 48px) !important;
+        }
+        .album-song-list .song-list-table > tbody > tr:first-child > td {
+            padding-top: var(--space-1);
+            padding-bottom: var(--space-1);
+        }
+        .album-song-list .song-list-table > tbody > tr:first-child .song-play-label {
+            line-height: 14px;
         }
 
         .table:has(.song-title-play) th,
@@ -4510,44 +4538,53 @@
 
         function clearAlbumSongsFromLyrics() {
             const list = document.querySelector('.album-song-list');
-            if (!list) {
-                document.documentElement.style.removeProperty('--lyrics-lift');
-                return;
-            }
+            if (!list) return;
+            list.style.removeProperty('margin-top');
+            list.style.maxHeight = '';
+            list.style.overflowY = '';
+
             const lyrics = document.getElementById('lyricsMini');
-            const row = list.querySelector('tbody tr');
+            const title = list.querySelector('.song-play-label');
             const player = document.querySelector('#musicPlayer.active .player-collapsed-view');
-            list.style.paddingTop = '';
             const open = lyrics && lyrics.classList.contains('active') && getComputedStyle(lyrics).display !== 'none';
-            if (!open || !row || !player) {
-                document.documentElement.style.removeProperty('--lyrics-lift');
-                return;
-            }
-            const rowBox = row.getBoundingClientRect();
+            if (!open || !title || !player) return;
+
+            const line = lyrics.querySelector('.lyrics-mini-line.current');
+            if (!line || !line.textContent.trim()) return;
+
+            const main = document.querySelector('.app-main');
+            const scrollTop = main ? main.scrollTop : 0;
+            const glyph = lyricGlyphBox(line);
+            const titleBox = title.getBoundingClientRect();
             const playerTop = player.getBoundingClientRect().top;
-            const lines = Array.from(lyrics.querySelectorAll('.lyrics-mini-line')).filter(function (line) {
-                return line.textContent.trim() && line.getBoundingClientRect().height > 0;
-            });
-            document.documentElement.style.removeProperty('--lyrics-lift');
-            if (!lines.length) return;
-            const textBox = lines.reduce(function (box, line) {
-                const rect = line.getBoundingClientRect();
-                return {
-                    top: Math.min(box.top, rect.top),
-                    bottom: Math.max(box.bottom, rect.bottom)
-                };
-            }, { top: Infinity, bottom: -Infinity });
-            const covered = rowBox.bottom > textBox.top && rowBox.top < textBox.bottom;
+            const titleTop = titleBox.top + scrollTop;
+            const titleBottom = titleBox.bottom + scrollTop;
+            const covered = titleBottom > glyph.top && titleTop < glyph.bottom;
             if (!covered) return;
-            const gap = 16;
-            const toClear = Math.ceil(textBox.bottom + gap - rowBox.top);
-            const maxShift = Math.floor(playerTop - gap - rowBox.height - rowBox.top);
-            const shift = Math.max(0, Math.min(toClear, maxShift));
-            if (shift > 0) list.style.paddingTop = shift + 'px';
-            const stillCovered = toClear - shift;
-            if (stillCovered > 0) {
-                document.documentElement.style.setProperty('--lyrics-lift', stillCovered + 'px');
+
+            const roomBelow = playerTop - glyph.bottom;
+            const gap = roomBelow >= titleBox.height + 8 ? 8 : 0;
+            let shift = Math.ceil(glyph.bottom + gap - titleTop);
+            const maxShift = Math.floor(playerTop - titleBox.height - titleTop);
+            shift = Math.max(0, Math.min(shift, maxShift));
+            if (shift > 0) {
+                list.style.setProperty('margin-top', 'calc(1rem + ' + (shift + 48) + 'px)', 'important');
             }
+
+            const listTop = list.getBoundingClientRect().top + scrollTop;
+            const room = Math.floor(playerTop - 8 - listTop);
+            if (shift > 0 && room >= 88 && room < list.scrollHeight) {
+                list.style.maxHeight = room + 'px';
+                list.style.overflowY = 'auto';
+            }
+        }
+
+        function lyricGlyphBox(line) {
+            const range = document.createRange();
+            range.selectNodeContents(line);
+            const rect = range.getBoundingClientRect();
+            if (rect.height > 0) return rect;
+            return line.getBoundingClientRect();
         }
 
         window.addEventListener('resize', function () {
@@ -5361,8 +5398,11 @@
             lyricsVisible = false;
             document.getElementById('lyricsMini').classList.remove('active');
             const albumSongList = document.querySelector('.album-song-list');
-            if (albumSongList) albumSongList.style.paddingTop = '';
-            document.documentElement.style.removeProperty('--lyrics-lift');
+            if (albumSongList) {
+                albumSongList.style.removeProperty('margin-top');
+                albumSongList.style.maxHeight = '';
+                albumSongList.style.overflowY = '';
+            }
             coverWashToken += 1;
             setWash(playerDiv, '--cover-wash-rgb', null);
             applyRecordCover('');
