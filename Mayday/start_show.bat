@@ -4,7 +4,11 @@ cd /d "%~dp0"
 title 郑秀文 Show
 
 set "PY=%~dp0venv\Scripts\python.exe"
-if not exist "%PY%" set "PY=python"
+if not exist "%PY%" (
+  echo 未找到虚拟环境。请先运行 setup.bat 复原运行环境。
+  pause
+  exit /b 1
+)
 
 powershell -NoProfile -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -ge 200) { exit 0 } else { exit 1 } } catch { exit 1 }"
 if %errorlevel%==0 (

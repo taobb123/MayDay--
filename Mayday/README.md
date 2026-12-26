@@ -55,38 +55,44 @@ Mayday/
 
 ## 安装和运行
 
+新机器请先阅读 [`RESTORE.md`](RESTORE.md)。推荐直接运行 `setup.bat`：它会创建虚拟环境、安装锁定依赖、生成 `.env`、执行迁移，并在桌面创建 **郑秀文 Show** 快捷方式。
+
 ### 1. 安装依赖
 
 ```bash
-pip install -r requirements.txt
+python -m venv venv
+venv\Scripts\python.exe -m pip install -r requirements.lock
 ```
 
 ### 2. 配置设置
 
-编辑 `mayday_project/settings.py`，修改音乐目录路径：
+复制 `.env.example` 为 `.env`，按本机路径修改：
 
-```python
-MUSIC_DIRECTORY = r'D:\Music\五月天'  # 修改为你的音乐目录
 ```
+MUSIC_DIRECTORY=F:\Music
+```
+
+数据库使用项目内 `db.sqlite3`。该文件和 `media/` 不入库，恢复原曲库时需要另行拷贝。
 
 ### 3. 数据库迁移
 
 ```bash
-python manage.py makemigrations
-python manage.py migrate
+venv\Scripts\python.exe manage.py migrate
 ```
 
 ### 4. 创建超级用户（可选）
 
 ```bash
-python manage.py createsuperuser
+venv\Scripts\python.exe manage.py createsuperuser
 ```
 
 ### 5. 运行开发服务器
 
 ```bash
-python manage.py runserver
+venv\Scripts\python.exe manage.py runserver
 ```
+
+也可以双击 `start_show.bat`，或桌面快捷方式 **郑秀文 Show**。
 
 访问 http://127.0.0.1:8000
 
