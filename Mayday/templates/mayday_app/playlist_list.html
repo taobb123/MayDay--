@@ -117,6 +117,10 @@ function showCreatePlaylistModal() {
     document.getElementById('playlistId').value = '';
     const modal = new bootstrap.Modal(document.getElementById('playlistModal'));
     modal.show();
+    setTimeout(() => {
+        const nameInput = document.getElementById('playlistName');
+        if (nameInput) nameInput.focus();
+    }, 200);
 }
 
 function editPlaylist(id, name) {
@@ -125,6 +129,10 @@ function editPlaylist(id, name) {
     document.getElementById('playlistId').value = id;
     const modal = new bootstrap.Modal(document.getElementById('playlistModal'));
     modal.show();
+    setTimeout(() => {
+        const nameInput = document.getElementById('playlistName');
+        if (nameInput) nameInput.focus();
+    }, 200);
 }
 
 function savePlaylist() {

@@ -3266,6 +3266,15 @@
             color: var(--text-primary);
         }
         
+        /* 模态框必须高于侧栏和内容区，避免被遮罩挡住输入 */
+        .modal {
+            z-index: 1200;
+        }
+
+        .modal-backdrop {
+            z-index: 1190;
+        }
+
         /* 模态框样式 */
         .modal-content {
             background: var(--bg-surface);
@@ -5868,6 +5877,27 @@
             }
         }
         
+        const SHELL_MODAL_IDS = new Set(['selectPlaylistModal']);
+
+        // 页面里的模态框如果留在 .app-main 内，会被挂到 body 上的遮罩盖住，导致无法点击和输入。
+        function hoistModalsToBody(root) {
+            const scope = root || document;
+            scope.querySelectorAll('.modal').forEach(modalEl => {
+                if (modalEl.parentElement !== document.body) {
+                    document.body.appendChild(modalEl);
+                }
+            });
+        }
+
+        function removeHoistedPageModals() {
+            document.querySelectorAll('body > .modal').forEach(modalEl => {
+                if (SHELL_MODAL_IDS.has(modalEl.id)) return;
+                const instance = bootstrap.Modal.getInstance(modalEl);
+                if (instance) instance.dispose();
+                modalEl.remove();
+            });
+        }
+
         // 关闭所有 Bootstrap 模态框（无刷新更新页面前调用）
         function closeAllBootstrapModals() {
             document.querySelectorAll('.modal.show').forEach(modalEl => {
@@ -5880,6 +5910,28 @@
                 document.body.style.removeProperty('overflow');
                 document.body.style.removeProperty('padding-right');
             }, 150);
+        }
+
+        document.addEventListener('show.bs.modal', function(event) {
+            const modalEl = event.target;
+            if (modalEl && modalEl.classList.contains('modal') && modalEl.parentElement !== document.body) {
+                document.body.appendChild(modalEl);
+            }
+        });
+
+        document.addEventListener('shown.bs.modal', function(event) {
+            const modalEl = event.target;
+            if (!modalEl || !modalEl.classList.contains('modal')) return;
+            const input = modalEl.querySelector('#playlistName, #songSearchInput');
+            if (input) input.focus();
+        });
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', function() {
+                hoistModalsToBody();
+            });
+        } else {
+            hoistModalsToBody();
         }
         
         async function refreshPageContent() {
@@ -5953,6 +6005,7 @@
             
             isSoftNavigating = true;
             closeAllBootstrapModals();
+            removeHoistedPageModals();
             
             try {
                 const response = await fetch(url.href, {
@@ -5968,6 +6021,7 @@
                 
                 pageContent.innerHTML = newContent.innerHTML;
                 executePageScripts(pageContent);
+                hoistModalsToBody(document);
                 paintAllFavoriteButtons();
                 syncAppLocation(doc);
                 syncSidebarPlaylists(doc);
